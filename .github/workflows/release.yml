@@ -43,6 +43,7 @@ jobs:
       - run: |
           awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " { on = $2 == v; next } on' CHANGELOG.md > notes.md
           test -s notes.md
+          rm -f files/phylax-dot files/phylax-dot.exe            # from the test builds
           cp THIRD-PARTY-NOTICES.md files/
           gh release create "$GITHUB_REF_NAME" files/* --draft --title "Dot ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env: { GH_TOKEN: "${{ github.token }}" }
