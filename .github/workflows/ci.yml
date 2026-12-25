@@ -1,4 +1,4 @@
-# Builds and tests Dot for Linux, Windows and macOS. Written, not yet run anywhere: there is no remote for this repository.
+# Builds and tests Dot for Linux, Windows and macOS.
 name: ci
 on:
   push:

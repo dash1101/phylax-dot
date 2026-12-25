@@ -1,5 +1,5 @@
 # A tag vX.Y.Z makes a draft release: one program for each system, and SHA256SUMS. Orbit installs from those files, so
-# their names must stay. Written, not yet run anywhere: there is no remote for this repository.
+# their names must stay.
 name: release
 on:
   push:
@@ -43,5 +43,6 @@ jobs:
       - run: |
           awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " { on = $2 == v; next } on' CHANGELOG.md > notes.md
           test -s notes.md
+          cp THIRD-PARTY-NOTICES.md files/
           gh release create "$GITHUB_REF_NAME" files/* --draft --title "Dot ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

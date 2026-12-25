@@ -2,7 +2,7 @@
 
 A small white cat who lives on your desktop, and on web pages. He comes after the pointer, sits down beside it, washes, yawns and falls asleep. He walks on the top edges of windows and page elements and lies on them with his tail hanging down. He is the mascot of Phylax.
 
-Drawings and code are our own. He uses no network. There is no license yet.
+He uses no network. The code is free to use under the [MIT license](LICENSE). His drawings, his name and his look are not: [all rights reserved](art/LICENSE).
 
 | Folder | What is in it |
 |---|---|
@@ -80,11 +80,9 @@ Measured on a server, on X11 without a real screen: 0.05 to 0.1 percent of one c
 
 ### Unsigned programs
 
-The programs are not signed yet. That costs money and is a decision for later. Until then:
+The programs are not signed yet. Until they are:
 - **Windows** shows "Windows protected your PC" for a downloaded copy. "More info", then "Run anyway" starts it. Some virus scanners distrust unsigned programs.
 - **macOS** refuses a downloaded copy at first. It can be allowed under System Settings, Privacy & Security, "Open Anyway". A copy built on the same Mac starts normally.
-
-Nobody should have to learn to click such warnings away, so sign the programs before giving them to customers.
 
 ## What has been tested, and what has not
 
@@ -101,11 +99,10 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - Windows: window, tray menu, named pipe.
 - macOS: window, menu, socket.
 
-**Never run**
+**Tried a little, or never**
 - KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen, up to 0.2.1, with the menu beside the clock. Not seen there yet: everything new since then, several screens, scaled screens, the power profile.
 - GNOME and other Wayland desktops, X11 with a real window manager and compositor.
 - Other browsers, real phones.
-- The CI file `.github/workflows/ci.yml`.
 
 First steps on a real KDE desktop: `phylax-dot look` should say "KDE on Wayland" and list the screens. Then `phylax-dot run --say` lets him out in the terminal and tells what he does; Ctrl+C sends him away.
 
@@ -124,17 +121,6 @@ First steps on a real KDE desktop: `phylax-dot look` should say "KDE on Wayland"
     python3 tests/web_test.py               # needs playwright
     cd desktop && cargo test                # needs Xvfb and dbus-daemon for the larger ones, which are skipped without
 
-## Plan: phylaxlabs.app and RPC Studio
+## Other people's work
 
-**The website.**
-- Copy `engine/dot.js` and `art/dot-art.js` unchanged, together about 110 KB before compression, and load them after everything else on the page.
-- Mark a few edges he may use: cards, not text. Keep him off forms and off the FCC notice, warnings and prices.
-- One switch in the footer, remembered. Asleep from the start for people who asked for less motion.
-- Begin on one page, look at it on a phone, then decide about the others.
-
-**RPC Studio.** He stays a program of his own.
-- Studio's side of `PROTOCOL.md`: connected, gone, and where its window is.
-- Later a "Get Dot" button that opens a page. Studio should not download or start programs by itself.
-- The tail light then shows a real device. Signal strength has a place in the protocol already.
-
-**Before other people get him:** a real KDE, Windows and macOS test, signing, a license, and somebody who checks the drawing against known characters.
+The desktop program contains QuickJS and a number of Rust libraries. Their licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
