@@ -117,7 +117,8 @@ up = ('up', 'up')
 add('sit', 43, sit=C('sit'), sit_blink=C('sit', eyes='shut'), sit_wag1=C('sit', wag=-1), sit_wag2=C('sit', wag=-2), sit_wag3=C('sit', wag=1),
     sit_ear1=C('sit', ears=('up', 'half')), sit_ear2=C('sit', ears=('half', 'up')), sit_listen=C('sit', ears=('out', 'up'), lit=True),
     sit_alert=C('sit', ears=up, eyes='wide', lit=True), sit_happy=C('sit', ears=up, eyes='happy'), sit_happy2=C('sit', ears=up, eyes='happy', wag=-2),
-    sit_sleepy=C('sit', eyes='half', mouth='flat'), yawn=C('sit', ears=('half', 'out'), eyes='shut', mouth='open'),
+    sit_sleepy=C('sit', eyes='half', mouth='flat'), 
+    **{'yawn%d' % i: C('yawn', i, 'mid') for i in range(4)},
     **{'charge%d' % i: (lambda i=i: charge(i)) for i in range(6)})
 add('loaf', 44, loaf=C('loaf', bends=2), loaf_blink=C('loaf', bends=2, eyes='shut'), loaf_tail=C('loaf', bends=3),
     loaf_happy=C('loaf', bends=3, eyes='happy'), loaf_sleepy=C('loaf', bends=1, eyes='half'), loaf_shut=C('loaf', bends=1, eyes='shut'),

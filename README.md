@@ -34,8 +34,8 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
     phylax-dot start | stop | status
     phylax-dot stay | come          stay where you are; come along again
     phylax-dot later 30|60|tomorrow come back in so many minutes, or tomorrow at six
-    phylax-dot size 1|1.5|2|3|auto  auto, the default, is 1 times the scale of the display
-    phylax-dot follow often|seldom  how much he comes after the pointer
+    phylax-dot size 1|1.5|2|auto    auto, the default, is 1 times the scale of the display
+    phylax-dot follow often|seldom  how much he comes along with the pointer; seldom unless you ask
     phylax-dot name NAME
     phylax-dot autostart on|off     off unless you ask for it
     phylax-dot look                 what he sees, and for each window whether he can sit on it and why not; no titles
@@ -43,9 +43,13 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
 
 The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
 
+**Following.** When the pointer has come to rest somewhere else he looks up, then he walks over on the edge he is on, stops beside it and rests a good while. Small moves do not count. To another edge he hops only when his own does not lead there, and then not again for a while.
+
+**Menus.** On KDE he is drawn behind open menus, tips and messages, because KWin says where they are. On X11 and Windows he does not come to the front while one is open.
+
 **Windows.** When the pointer has rested for a while he visits the top edge of a window by himself, walks along it, sits or lies down there, and comes back later. He stands on the edge, so he covers nothing inside that window, and his tail stays away from the corners with the buttons and out of the window you work in. He leaves when another window covers his place, or some seconds after you start to work in the window he sits on. He needs 41 of his pixels of free screen above a window, so maximized windows have no room for him; then he rests in the panel. He cannot see typing itself: the active window counts as the one that is worked in.
 
-Every pixel of his is a whole number of screen pixels here, so on a screen without scaling 1.5 looks the same as 2.
+Every pixel of his is a whole number of screen pixels here, so on a screen without scaling 1.5 looks the same as 2, and the menu offers only small and large there. A medium between them is offered from a scale of 1.75.
 
 He never takes the focus. Clicks go through him, except when the pointer has rested on him for a quarter of a second: then a click is a scratch, and scrolling there does nothing until the pointer moves off him. He goes away in full screen, sleeps while the battery saver is on or animations are switched off, and sleeps without a timer of his own.
 
@@ -85,7 +89,7 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - The Linux program on a real X server (Xvfb): panel, windows that move and close, clicks through him, petting, focus, full screen, a device through the link, install and uninstall.
 - The KDE part against a stand-in: a real session bus, the real KWin script, but not KWin.
 - Half hours of somebody at work on six ordinary desktops, in fast time: he visits windows and never rests in the way.
-- The menu beside the clock, asked by gdbus over a real session bus, but not shown by a real desktop.
+- The menu beside the clock, over a real session bus, with a stand-in that keeps the menu the way Plasma 6.3.6 does by its source.
 - The link on Linux.
 
 **Only type checked, never built into a program or run**
@@ -93,7 +97,7 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - macOS: window, menu, socket.
 
 **Never run**
-- KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen. Not seen there yet: several screens, scaled screens, the power profile, the menu beside the clock.
+- KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen, up to 0.2.1, with the menu beside the clock. Not seen there yet: several screens, scaled screens, the power profile.
 - GNOME and other Wayland desktops, X11 with a real window manager and compositor.
 - Other browsers, real phones.
 - The CI file `.github/workflows/ci.yml`.
@@ -111,7 +115,7 @@ First steps on a real KDE desktop: `phylax-dot look` should say "KDE on Wayland"
 ## Tests
 
     node tests/engine.test.js
-    node tests/follow.js                    # how well he comes along, in numbers
+    node tests/follow.js                    # how well he comes along and how calmly, in numbers
     python3 tests/web_test.py               # needs playwright
     cd desktop && cargo test                # needs Xvfb and dbus-daemon for the larger ones, which are skipped without
 

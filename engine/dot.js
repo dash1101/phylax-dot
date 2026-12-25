@@ -22,9 +22,9 @@
  *   hidden: true,                        full screen: he is not there
  *   calm: true                           battery saver or less motion: he sleeps and does not move
  * }
- * On a desktop there is also desk: true. Then he keeps out of the window somebody works in while he comes along, visits
- * perches by himself when the pointer has rested for a while, and runs in a gallop. lazy: true: he follows only now and
- * then. keep(true) makes him stay where he is.
+ * On a desktop there is also desk: true. Then he is calm: when the pointer has come to rest somewhere else he looks up,
+ * strolls over on the edge he is on, and rests a good while. He keeps out of the window somebody works in, and visits a
+ * perch by himself now and then. lively: true: the same, sooner and more often. keep(true) makes him stay where he is.
  * Written for old and small JavaScript engines on purpose: the same file runs in browsers and in QuickJS. */
 var DotEngine = (function () {
   'use strict';
@@ -49,7 +49,7 @@ var DotEngine = (function () {
     wash: washing(),
     circle: [['riser1', 90], ['riser2', 90], ['turn1', 110], ['away1', 120], ['away2', 120], ['away3', 130], ['away4', 120], ['away5', 120], ['turn2', 110], ['downl1', 100], ['downl2', 110]],
     seat: [['down>1', 75], ['down>2', 75]],
-    yawn: [['sit_sleepy', 420], ['sit_blink', 160], ['yawn', 900], ['sit_blink', 160], ['sit_sleepy', 500]],
+    yawn: [['yawn0', 420], ['yawn1', 170], ['yawn2', 300], ['yawn2', 300], ['yawn2', 300], ['yawn3', 190], ['yawn0', 500]],
     tail: [['loaf_tail', 420]],
     swing: [['lie_wag1', 150], ['lie_wag2', 260], ['lie_wag1', 150], ['lie', 130], ['lie_wag3', 260]],
     doze: [['loaf_sleepy', 700], ['loaf_shut', 900]],
@@ -62,6 +62,10 @@ var DotEngine = (function () {
     petsleep: [['loaf_happy', 1500], ['loaf_shut', 700]],
     charge: [['sit_ear1', 120], ['sit_listen', 260], ['charge0', 130], ['charge1', 130], ['charge2', 130], ['charge3', 140], ['charge4', 170], ['charge5', 620], ['sit_alert', 240]]
   };
+
+  // Ground under each picture of the gallop, from where its paws stand: 1 pushes off with the hind paws, 2 is in the air,
+  // 3 comes down on the front paws, 0 has passed over them.
+  var GALLOP = [11, 17, 16, 16];
 
   function random(seed) {
     var a = seed >>> 0;
@@ -83,7 +87,7 @@ var DotEngine = (function () {
     this.pace = o.pace || 1;                           // below 1 his moods change sooner (the demo)
     this.own = o.own !== false;                        // may he walk off on his own
     this.desk = !!o.desk;                              // he lives on a desktop, where people work all day
-    this.lazy = !!o.lazy;                              // on a desktop: comes along only now and then
+    this.lively = !!o.lively;                          // on a desktop: comes along sooner and more often
     this.alone = !!o.alone;                            // nobody tells him where the pointer is: he wakes by himself now and then
     this.rnd = random(o.seed === undefined ? 1 : o.seed);
     this.mode = 'new';                                 // rest walk turn wait leap fall away
@@ -95,6 +99,7 @@ var DotEngine = (function () {
     this.on = false; this.light = 1; this.lightTo = 1; this.lightAt = 0;
     this.petted = false; this.scene = false; this.stay = 0; this.over = null; this.t = null;
     this.kept = false; this.due = null; this.leave = 0; this.easy = 0; this.slept = 0; this.last = null; this.was = null; this.arrived = null; this.halt = false;
+    this.hopped = -1e9; this.settle = 1500; this.steps = 0;
     this.setArt();
   }
   var D = Dot.prototype;
@@ -197,7 +202,6 @@ var DotEngine = (function () {
   // The best place near the pointer: on an edge, better below it than above, and not on top of it.
   D.near = function (p) {
     var s = this.s, me = this, best = null, cost = 1e18;
-    if (this.desk) return this.close(p);
     this.open.forEach(function (l) {
       if (l.refuge) return;
       var x = clamp(p.x, l.lo, l.hi), up = l.y - p.y;
@@ -216,32 +220,59 @@ var DotEngine = (function () {
     return best;
   };
 
-  // The same on a desktop: only where he covers nothing somebody works in. The foot of the screen comes last, and never
-  // while the pointer is down there.
-  D.close = function (p) {
-    var s = this.s, me = this, best = null, cost = 1e18, w = this.w;
-    this.open.forEach(function (l) {
-      if (l.refuge && (l.tall < TALL * s || p.y > l.y - l.tall)) return;
-      var xs = [clamp(p.x, l.lo, l.hi)], up = l.y - p.y;
+  // The same on a desktop: beside the pointer on the edge he is on, where he covers nothing somebody works in. Onto another
+  // edge only when this one does not lead there, one hop at a time and not soon after the last one.
+  D.close = function (p, now) {
+    var s = this.s, me = this, w = this.w, here = this.under(), hop = now > this.hopped + (this.lively ? 25000 : 50000) * this.pace;
+    if (!here) return null;
+    here = find(this.open, this.id, this.x) || here;
+    function spot(l) {                                 // the best place on one edge
+      var xs = [p.x - 34 * s, p.x + 34 * s, l.lo, l.hi], best = null, cost = 1e18;
       (w.quiet || []).forEach(function (q) { xs.push(q.x - WIDE * s - 1, q.x + q.w + WIDE * s + 1); });
-      if (up > -30 * s && up < 70 * s) xs.push(p.x - 32 * s, p.x + 32 * s);
       xs.forEach(function (x) {
         x = Math.round(x);
         if (x < l.lo || x > l.hi || !l.refuge && me.blocked(x, l.y, true)) return;
-        var c = 1.6 * Math.abs(p.x - x) + (up < 0 ? -1.4 * up : up) + (l.refuge ? 120 * s : 0) + (l.busy && me.lazy ? 150 * s : 0);
-        if (up > -30 * s && up < 70 * s && Math.abs(x - p.x) < 30 * s) c += 200 * s;       // not on top of the pointer
-        c += Math.abs(me.x - x) * .05 + Math.abs(me.y - l.y) * .5 - (l.id === (me.goal ? me.goal.id : me.id) ? 120 : 0);
-        if (c < cost) { cost = c; best = { id: l.id, x: x, off: x - l.ox }; }
+        var c = Math.abs(p.x - x) + Math.abs(me.x - x) * .1 + (Math.abs(x - p.x) < 30 * s && Math.abs(l.y - p.y) < 80 * s ? 200 * s : 0);
+        if (c < cost) { cost = c; best = { id: l.id, x: x, off: x - l.ox, far: Math.abs(p.x - x), y: l.y }; }
       });
-    });
-    if (best && Math.abs(best.x - p.x) < 60 * s) return best;
-    // Nothing free is near: along the panel while the pointer moves. When it rests he gets out of the way again.
+      return best;
+    }
+    var stay = spot(here), other = null, low = 1e18;
+    if (here.refuge && p.y > here.y - here.tall) return null;          // somebody uses the panel
+    if (stay && stay.far < 350 && !here.refuge || !hop) return stay;
     this.open.forEach(function (l) {
-      if (l.refuge || l.perch || p.y > l.y) return;
-      var x = Math.round(clamp(p.x, l.lo, l.hi)), c = Math.abs(p.x - x);
-      if ((!best || c < Math.abs(best.x - p.x) - 60 * s) && c < 200 * s) best = { id: l.id, x: x, off: x - l.ox };
+      if (l === here || l.refuge && l.tall < TALL * s || !me.hop(here, l)) return;
+      var q = spot(l), c;
+      if (!q) return;
+      c = q.far + .3 * Math.abs(l.y - p.y) + (l.refuge ? 300 : 0) + (l.busy ? 200 : 0);
+      if (c < low) { low = c; other = q; other.hop = true; other.x = clamp(me.x, l.lo, l.hi); if (!l.refuge && me.blocked(other.x, l.y, true)) other.x = q.x; other.off = other.x - l.ox; }
     });
-    return best;
+    return other && (!stay || low + 250 < stay.far + (here.refuge ? 300 : 0)) ? other : stay;
+  };
+
+  // He notices that the pointer has come to rest somewhere else: a look, then he strolls over. Small moves do not count.
+  D.notice = function (now) {
+    var s = this.s, live = this.lively, p = this.p, g, me = this, asleep = this.phase === 'sleep';
+    if (!p || this.kept || now < this.stay || this.anim && !this.called && !/^(blink|wash|ears|listen|wag|swing|tail|breath)$/.test(this.anim.name)) return;
+    if (!this.called) {
+      if (now < this.easy || now < this.moved + this.settle) return;
+      var d = this.seen ? far(p, this.seen) : 1e9;
+      if (asleep ? d < 420 || now < this.slept + 25000 * this.pace : d < (live ? 90 : 140)) {
+        if (asleep && d > 40 && now > (this.flicked || -1e9) + 20000) { this.flicked = now; this.play('flick', now); }
+        return;
+      }
+    }
+    var called = this.called;
+    if (asleep) { this.play('wake', now, function (t) { this.rest(t); this.seen = null; this.easy = t + 300; this.called = called; }); return; }
+    g = this.close(p, now);
+    this.seen = p; this.called = false;
+    this.settle = live ? this.span(500, 1000) : this.span(1000, 2200);
+    if (!g || !g.hop && Math.abs(g.x - this.x) < (called ? 8 : live ? 80 : 120)) return;
+    this.play([[this.phase + '_alert', called ? 200 : this.span(live ? 350 : 500, live ? 700 : 1100)]], now, function (t) {
+      g = me.close(me.p, t);                           // the pointer may have gone on meanwhile
+      if (!g || !g.hop && Math.abs(g.x - me.x) < 8 * s) { me.rest(t); return; }
+      g.kind = 'follow'; g.trot = called || Math.abs(g.x - me.x) > (live ? 240 : 360); me.seen = me.p; me.go(g, t);
+    });
   };
 
   // The top of a window worth a visit: rather near, rather not where he was last or where somebody works.
@@ -318,6 +349,12 @@ var DotEngine = (function () {
 
   D.stand = function (l, x) { this.id = l.id; this.x = this.q(x); this.y = l.y; this.off = this.x - l.ox; };
   D.play = function (name, now, after) {
+    if (typeof name !== 'string') {                    // a list of pictures of its own: [picture, time, steps to take]
+      var art = this.art.frames, me = this;
+      name = name.filter(function (q) { return art[q[0].replace('>', me.face(me.dir))]; });
+      if (!name.length) { this.anim = null; if (after) after.call(this, now); return; }
+      this.anim = { list: name, i: 0, until: now + name[0][1], name: 'look' }; this.after = after || null; this.show(); return;
+    }
     if (!this.can[name]) { this.anim = null; if (after) after.call(this, now); return; }
     this.anim = { list: MOVES[name], i: 0, until: now + MOVES[name][0][1], name: name };
     this.after = after || null;
@@ -333,7 +370,8 @@ var DotEngine = (function () {
   };
   D.rest = function (now, phase) {
     this.mode = 'rest'; this.phase = phase || 'sit'; this.goal = null; this.anim = null; this.after = null;
-    this.seen = this.p; this.fast = false; this.called = false;
+    if (!this.desk) this.seen = this.p;                // on a desktop: only what he has thought about counts as seen
+    this.fast = false; this.called = false;
     this.act = now + this.span(1400, 3200);
     if (this.phase === 'sleep') this.slept = now;
     this.change = this.phase === 'sleep' ? 1e18 : now + (this.phase === 'sit' ? this.span(13000, 21000) : this.span(14000, 26000));
@@ -344,15 +382,16 @@ var DotEngine = (function () {
     if (this.scene) return;
     this.goal = goal; this.anim = null; this.after = null;
     if (this.mode === 'rest') {
-      this.mode = 'walk'; this.gait = 0; this.until = now; this.moving = false; this.rise = this.desk && goal.run ? 0 : 2;
+      this.mode = 'walk'; this.gait = 0; this.until = now; this.moving = false; this.steps = 0; this.rise = this.desk && goal.run ? 0 : 2;
     }
   };
   D.face = function (d) { return d > 0 ? 'r' : 'l'; };
 
   D.leap = function (to, x, now, low) {                // an arc from here to a place on another edge
-    var s = this.s, g = (low ? 2600 : 2300) * (this.desk ? Math.max(s, 2) : s) / 1e6, top = Math.min(this.y, to.y) - (low ? 5 : this.desk ? Math.max(13, .14 * Math.abs(x - this.x) / s) : 13) * s;
+    var s = this.s, g = (low ? 2600 : 2300) * (this.desk ? Math.max(s, 1.1) : s) / 1e6, top = Math.min(this.y, to.y) - (low ? 5 : this.desk ? Math.max(13, .14 * Math.abs(x - this.x) / s) : 13) * s;
     var up = Math.sqrt(2 * (this.y - top) / g), down = Math.sqrt(2 * (to.y - top) / g);
     this.mode = 'leap'; this.rise = 0;
+    if (!low) this.hopped = now;
     this.air = { x: this.x, y: this.y, t: now, up: up, all: up + down, g: g, top: top, id: to.id, off: x - to.ox, y1: to.y, low: !!low };
     if (x !== this.x) this.dir = x > this.x ? 1 : -1;
     this.frame = 'leap' + this.face(this.dir);
@@ -362,6 +401,7 @@ var DotEngine = (function () {
   D.walk = function (now) {                            // called when the last step is over: decide the next one
     var s = this.s, step = this.q(this.art.stride * s), here = this.under(), g = this.goal;
     if (!here) return this.fall(now);
+    if (this.landed) { this.landed = false; this.frame = 'stand' + this.face(this.dir); this.until = now + this.span(500, 900) / this.pace; return; }
     here = find(this.open, this.id, this.x) || here;
     if (!g) return this.rest(now);
     var to = null, me = this;
@@ -384,7 +424,7 @@ var DotEngine = (function () {
       var lead = to.x > this.x ? 1 : -1, x = clamp(this.x + lead * 26 * s, hop.lo, hop.hi);
       if (Math.abs(x - this.x) < 8 * s) x = clamp(this.x - lead * 26 * s, hop.lo, hop.hi);
       this.mode = 'wait'; this.frame = hop.y < this.y - 20 * s ? 'sit_alert' : 'stand' + this.face(x > this.x ? 1 : -1);
-      this.jump = { id: hop.id, off: x - hop.ox }; this.until = now + (hop.y < this.y ? 230 : 130);
+      this.jump = { id: hop.id, off: x - hop.ox, dir: x > this.x ? 1 : -1, low: this.desk && !!this.art.frames.pouncer0 }; this.until = now + (hop.y < this.y ? 230 : 130);
       return;
     }
     if (this.moving && dir !== this.dir) {             // he turns through the front, never mirrored
@@ -400,22 +440,26 @@ var DotEngine = (function () {
       if (x1 >= here.lo && x1 <= here.hi) { this.gait++; this.leap(here, x1, now, true); return; }
     }
     if (this.desk && g.run && left > 60 * s && this.art.frames.runr0) {      // a gallop: the third picture is in the air
-      var k = this.galop = this.moving && this.galop !== undefined ? (this.galop + 1) % 4 : 0, x2 = this.x + dir * this.q((k === 2 ? 24 : k === 3 ? 12 : 9) * s);
+      var k = this.galop = this.moving && this.galop !== undefined ? (this.galop + 1) % 4 : 0, x2 = this.x + dir * this.q(GALLOP[k] * s);
       if (x2 >= here.lo && x2 <= here.hi) {
         this.x = x2; this.off = this.x - here.ox; this.moving = true; this.gait = 0;
-        this.frame = 'run' + this.face(dir) + k; this.until = now + 28; return;
+        this.frame = 'run' + this.face(dir) + k; this.until = now + 45; return;
       }
     }
     this.galop = undefined;
     if (this.moving) { this.x += dir * step; this.off = this.x - here.ox; }
     this.gait = (this.gait + 1) % 8; this.moving = true;
     this.frame = 'walk' + this.face(dir) + this.gait;
+    if (this.desk && !g.run) {                         // he starts and stops slowly, a trot only on a long way
+      var n = this.steps++, slow = left < 10 * s ? 115 : left < 20 * s ? 92 : left < 34 * s ? 76 : 0, base = g.trot ? 36 : 56;
+      this.until = now + Math.max(slow, n < 2 ? 105 : n < 4 ? 84 : n < 7 && g.trot ? 62 : base); return;
+    }
     this.until = now + (left < 14 * s ? 100 : left < 40 * s ? 67 : g.run && left > 95 * s ? 33 : g.kind === 'own' ? 67 : 50);
   };
   D.settleIn = function (now) {                        // he is there, or as near as he can get
     var g = this.goal, l = this.under();
     this.mode = 'rest'; this.phase = 'sit';
-    if (this.lazy && g && g.kind === 'follow') this.easy = now + this.span(15000, 35000);
+    if (this.desk && g) this.easy = now + (g.hop ? this.span(4000, 7000) : this.lively ? this.span(2500, 6000) : this.span(5000, 13000));
     this.arrived = l && l.busy ? l.id : null;          // he came on purpose: standing on the edge is in nobody's way
     if (g && g.kind === 'visit') { this.last = this.id; this.due = now + this.span(70000, 160000); }
     if (l && l.refuge) { this.rest(now, l.tall >= TALL * this.s ? 'sit' : 'sleep'); return; }
@@ -503,14 +547,14 @@ var DotEngine = (function () {
     if (this.leave && now >= this.leave && !this.kept && now > this.moved + 4000) {
       this.leave = 0;
       g = this.perch(l.id) || this.clear(l.id);
-      if (g) { g.kind = 'quiet'; g.run = Math.abs(g.x - this.x) > 150 * s; this.go(g, now); this.seen = this.p; this.due = now + this.span(60000, 150000); return; }
+      if (g) { g.kind = 'quiet'; g.trot = Math.abs(g.x - this.x) > 300; this.go(g, now); this.seen = this.p; this.due = now + this.span(60000, 150000); return; }
     }
     if (l.refuge && this.phase !== 'sleep' && !this.kept && this.isOver() && now - this.moved > 600) {     // the pointer wants something in the panel
       var x = this.p.x + (this.x < this.p.x || this.p.x + 110 * s > l.hi ? -110 : 110) * s;
       if (x < l.lo) x = this.p.x + 110 * s;
       if (x <= l.hi) { this.go({ id: l.id, x: x, off: x - l.ox, kind: 'quiet' }, now); return; }
     }
-    if (this.kept || !this.own || this.on || this.called || now < this.due || now < this.stay || now < this.moved + 12000 * this.pace) return;
+    if (this.kept || !this.own || this.on || this.called || now < this.due || now < this.stay || now < this.moved + 12000 * this.pace || now < this.hopped + 30000 * this.pace) return;
     if (this.phase === 'sleep' || this.anim) return;
     g = this.perch(null);
     if (g) {
@@ -538,7 +582,7 @@ var DotEngine = (function () {
   };
 
   D.step = function (now, w) {
-    var s = this.s, b = w.bounds, l, me = this, dt, k;
+    var s = this.s, b = w.bounds, l, me = this, dt, k, x;
     this.look(w);
     if (this.t === null) this.t = now;
 
@@ -609,21 +653,21 @@ var DotEngine = (function () {
         var bad = this.blocked(this.x, this.y, now - this.moved > 2500, this.desk ? 4 : 0);   // he stops up to a step short
         if (bad && !(l && l.refuge)) {
           var go = this.clear();
-          if (go) { go.kind = 'quiet'; go.run = bad.hard; this.go(go, now); this.seen = this.p; } else { this.fall(now); this.gone = true; }
+          if (go) { go.kind = 'quiet'; go.run = bad.hard; go.trot = Math.abs(go.x - this.x) > 300; this.go(go, now); this.seen = this.p; } else { this.fall(now); this.gone = true; }
         }
       }
       if (this.desk && this.mode === 'rest' && !busy) this.manners(now);
-      if (this.mode === 'rest' && !busy && this.p && now >= this.stay && !this.kept && !(this.lazy && now < this.easy && !this.called && this.phase !== 'sleep')) {
-        var leash = (this.lazy ? 150 : 45) * s, d = this.seen ? far(this.p, this.seen) : 1e9, g, need = this.phase !== 'sleep' ? leash : this.lazy ? Math.min(700 * s, .35 * b.w) : Math.min(300 * s, this.desk ? 350 : 1e9, .35 * b.w);
+      if (this.desk && this.mode === 'rest' && !busy) this.notice(now);
+      if (!this.desk && this.mode === 'rest' && !busy && this.p && now >= this.stay && !this.kept) {
+        var d = this.seen ? far(this.p, this.seen) : 1e9, g, need = this.phase !== 'sleep' ? 45 * s : Math.min(300 * s, .35 * b.w);
         if (this.phase === 'sleep') {
-          if (this.called || (this.lazy ? d > need && now > this.slept + 20000 * this.pace : this.fast || d > need)) {
-            var c1 = this.called; this.play('wake', now, function (t) { this.rest(t); this.seen = null; this.called = c1; }); }
+          if (this.fast || d > need) { this.play('wake', now, function (t) { this.rest(t); this.seen = null; }); }
           else if (d > 20 * s && now > (this.flicked || -1e9) + 4000 && !this.anim) { this.flicked = now; this.play('flick', now); }
           this.fast = false;
         } else if (d > need || this.called) {
           g = this.near(this.p);
-          if (g && (g.id !== this.id || Math.abs(g.x - this.x) > (this.called ? 8 : this.lazy ? 160 : 45) * s)) {
-            g.kind = 'follow'; g.run = this.fast || Math.abs(g.x - this.x) > (this.desk ? 90 : 150) * s; this.go(g, now);
+          if (g && (g.id !== this.id || Math.abs(g.x - this.x) > (this.called ? 8 : 45) * s)) {
+            g.kind = 'follow'; g.run = this.fast || Math.abs(g.x - this.x) > 150 * s; this.go(g, now);
           } else if (this.called) { this.called = false; this.seen = this.p; }
         }
       }
@@ -632,16 +676,24 @@ var DotEngine = (function () {
 
     if (this.halt && this.mode === 'walk') { this.halt = false; this.rest(now); this.play('seat', now); }
     for (k = 0; k < 4 && this.mode === 'walk' && now >= this.until; k++) {
-      if (this.goal && this.goal.kind === 'follow' && this.p) {
+      if (this.desk) {                                 // no new way while he is under way; far gone, he stops and thinks again
+        if (this.goal && (this.goal.kind === 'follow' || this.goal.kind === 'visit') && this.p && this.seen && !this.goal.cut && !this.goal.hop && far(this.p, this.seen) > (this.goal.kind === 'visit' ? 300 : 650) && now > this.moved + 400) {
+          l = find(this.open, this.id, this.x);
+          if (l) { x = Math.round(clamp(this.x + this.dir * 12 * s, l.lo, l.hi)); this.goal = { id: l.id, x: x, off: x - l.ox, kind: 'stop', cut: true }; }
+        }
+      } else if (this.goal && this.goal.kind === 'follow' && this.p) {
         g = this.near(this.p);
-        if (g && (g.id !== this.goal.id || Math.abs(g.x - this.goal.x) > 6 * s)) { g.kind = 'follow'; g.run = this.goal.run || Math.abs(g.x - this.x) > (this.desk ? 90 : 150) * s; this.goal = g; }
-      } else if (this.goal && (this.goal.kind === 'own' || this.goal.kind === 'visit') && this.p && (!this.seen || far(this.p, this.seen) > (this.desk ? 45 : 120) * s)) {
+        if (g && (g.id !== this.goal.id || Math.abs(g.x - this.goal.x) > 6 * s)) { g.kind = 'follow'; g.run = this.goal.run || Math.abs(g.x - this.x) > 150 * s; this.goal = g; }
+      } else if (this.goal && this.goal.kind === 'own' && this.p && (!this.seen || far(this.p, this.seen) > 120 * s)) {
         g = this.near(this.p); if (g) { g.kind = 'follow'; g.run = this.fast; this.goal = g; }
       }
       this.walk(Math.max(this.until, now - 60));
       if (this.mode === 'rest') { this.idle(now); break; }
     }
 
+    if (this.mode === 'wait' && now >= this.until && this.jump.low) {        // he ducks before he jumps
+      this.jump.low = false; this.frame = 'pounce' + this.face(this.jump.dir) + 0; this.until = now + 190;
+    }
     if (this.mode === 'wait' && now >= this.until) {
       l = null;
       this.open.forEach(function (q) { if (q.id === me.jump.id && q.ox + me.jump.off >= q.lo - 1 && q.ox + me.jump.off <= q.hi + 1) l = q; });
@@ -654,9 +706,9 @@ var DotEngine = (function () {
       if (!to) this.fall(now);
       else if (t >= a.all) {
         this.stand(to, to.ox + a.off);
-        this.mode = 'walk'; this.moving = a.low; this.frame = (a.low ? 'land' : 'stand') + this.face(this.dir);
+        this.mode = 'walk'; this.moving = a.low; this.frame = (a.low || this.desk ? 'land' : 'stand') + this.face(this.dir); this.landed = this.desk && !a.low;
         if (a.low) this.gait = 0;
-        this.until = now + (a.low ? 48 : 130);
+        this.until = now + (a.low ? 48 : this.desk ? 120 : 130); this.steps = 0;
         if (!this.goal) { this.goal = { id: this.id, off: this.off, x: this.x, kind: 'own' }; }
       } else {
         var v = t < a.up ? a.up - t : t - a.up;
@@ -696,6 +748,10 @@ var DotEngine = (function () {
       if ((w.quiet || []).length && now - this.moved <= 2500 && !(this.under() || {}).refuge) next = Math.min(next, this.moved + 2510 - now);
       if (this.stay > now && !(this.desk && this.phase === 'sleep')) next = Math.min(next, this.stay - now);
       if (this.leave > now) next = Math.min(next, this.leave - now);
+      if (this.desk && !this.anim && this.p && !this.kept && (!this.seen || far(this.p, this.seen) >= (this.phase === 'sleep' ? 420 : 90))) {
+        l = Math.max(this.moved + this.settle, this.easy, this.stay, this.phase === 'sleep' ? this.slept + 25000 * this.pace : 0) + 1;
+        if (l > now) next = Math.min(next, l - now);
+      }
     }
     return this.view(now, next > 1e15 ? null : next);
   };

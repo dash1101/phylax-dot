@@ -218,7 +218,9 @@ impl Desk for Windows {
             n.moved = self.point();
             if self.looked.elapsed() > Duration::from_millis(if awake { 150 } else { 1000 }) {
                 n.changed = self.look();
-                if self.up { unsafe { SetWindowPos(self.h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
+                // Not over an open menu; #32768 is the class of all of Windows' own.
+                let menu = unsafe { FindWindowW(w!("#32768"), null()) };
+                if self.up && (menu.is_null() || unsafe { IsWindowVisible(menu) } == 0) { unsafe { SetWindowPos(self.h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
             }
             let now = Instant::now();
             if n.any() || end.is_some_and(|e| now >= e) { return n; }

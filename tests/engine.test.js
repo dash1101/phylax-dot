@@ -166,8 +166,8 @@ test('beside a pointer that rests he comes to rest too, on edges of every width'
     const d = make({ scale, desk, own: false, seed: 1 + room % 5 }), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }, { id: 'e', x0, x1, y: 576, room: 200 }] });
     let r = run(d, w, 0, 1500, null, true);
     d.pointer(lo + room * at, 556, 1500); let still = 0;
-    r = run(d, w, 1500, 16000, null, true);
-    run(d, w, 17500, 5000, q => { if (q.mode === 'rest') still++; else still = -1e9; });
+    r = run(d, w, 1500, desk ? 60000 : 16000, null, true);           // on a desktop he takes his time
+    run(d, w, r.t, 5000, q => { if (q.mode === 'rest') still++; else still = -1e9; });
     ok(still > 0, `to and fro: ${room} wide, pointer at ${at}, scale ${scale}, desk ${desk}: ${d.mode} ${d.id} ${d.x}`);
   }
 });
@@ -206,13 +206,39 @@ test('desktop: a maximized window: he keeps to the foot of the screen, without g
   const e = cat(), v = { bounds: w.bounds, ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }], quiet: [{ x: 0, y: 0, w: 1600, h: 900 }] }; let seen = 0;
   run(e, v, 0, 60000, (q, t) => { if (t % 800 === 0) q.pointer(t % 1600, 300, t); if (q.visible) seen++; }); ok(!seen, 'no room at all: not there');
 });
-test('desktop: comes along as well as version 0.1 did, on the same ways of the pointer', () => {
-  // came near, for 0.1 at its size of 2 (commit 2d7f4a7); see tests/follow.js. The new one may be at most .05 below it:
-  // with two windows side by side and a pointer that never rests he now has two edges to choose from, and jumps cost him time.
-  const old = { 'one large window, read': .64, 'one large window, write': .45, 'one large window, busy': .47, 'two side by side, read': .82, 'two side by side, write': .60, 'two side by side, busy': .79,
-    'a small one over a maximized one, read': .93, 'a small one over a maximized one, write': .74, 'a small one over a maximized one, busy': .57, 'only a maximized one, read': .16, 'only a maximized one, write': .28, 'only a maximized one, busy': .63 };
-  const r = require('./follow.js').all(E, ART, { scale: 1, desk: true });
-  for (const k in old) ok(r[k].came >= old[k] - .05 && r[k].soon >= .9 && r[k].wait < 500, `${k}: near ${r[k].came.toFixed(2)}, before ${old[k]}; sets out ${r[k].soon.toFixed(2)} after ${r[k].wait} ms`);
+test('desktop: he comes along, and calmly: tests/follow.js has the ways of the pointer', () => {
+  // Version 0.1 was near 64 to 82 %, 0.2.0 slept through it (36 to 50 %), and 0.2.1 never left the pointer alone: up to 9 hops,
+  // 10 starts and 10 turns in a minute. Both ends are guarded here, on every desktop and way of moving.
+  const { all } = require('./follow.js');
+  for (const lively of [false, true]) {
+    const r = all(E, ART, { scale: 1, desk: true, lively }), most = lively ? { hops: 1.2, starts: 7, turns: 1, fast: .17, moving: .5 } : { hops: .8, starts: 4, turns: .7, fast: .1, moving: .35 };
+    for (const k in r) {
+      for (const q in most) ok(r[k][q] <= most[q], `${lively ? 'lively' : 'calm'}, ${k}: ${q} ${r[k][q].toFixed(2)}, at most ${most[q]}`);
+      ok(r[k].near >= (/busy/.test(k) ? .25 : .45), `${lively ? 'lively' : 'calm'}, ${k}: near ${r[k].near.toFixed(2)}`);
+    }
+  }
+});
+test('desktop: he also comes to a pointer that has not moved since he appeared, or moved while he was on his way', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const d = cat({ seed, own: false }), w = P([]); d.pointer(1400, 700, 0);
+    let r = run(d, w, 0, 45000); ok(Math.abs(d.x - 1400) < 130, 'came: ' + d.x);
+    d.pointer(700, 700, r.t); for (let k = 0; k < 40 && d.mode !== 'walk'; k++) r = run(d, w, r.t, 500);
+    d.pointer(300, 700, r.t); r = run(d, w, r.t, 60000); ok(Math.abs(d.x - 300) < 130, 'came again: ' + d.x);
+  }
+});
+test('desktop: small moves do not matter, he looks before he goes, and rests between two hops', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const d = cat({ seed, own: false }), w = P([top('a', 300, 500, 500), top('b', 850, 400, 500)]); d.pointer(700, 700, 0);
+    let r = run(d, w, 0, 40000), x = d.x;
+    r = run(d, w, r.t, 20000, (q, t) => { if (t % 480 === 0) q.pointer(700 + t % 90, 700 + t % 70, t); });
+    ok(d.x === x, 'a pointer that fidgets: he stays');
+    if (d.phase === 'sleep') continue; d.pointer(1500, 700, r.t); let looked = 0, went = 0; const from = r.t;
+    r = run(d, w, r.t, 12000, (q, t) => { if (!looked && /_alert$/.test(q.frame) && q.anim.name === 'look') looked = t; if (!went && q.mode === 'walk') went = t; });
+    ok(looked && went > looked + 300 && went > from + 1300 && went < from + 12000, `looks, then goes: ${looked - from} ${went - from}`);
+    let last = -1e9, mode = '', hops = 0;
+    run(d, w, r.t, 300000, (q, t) => { if (t % 2400 === 0) q.pointer((t * 7) % 1600, 200 + (t * 3) % 500, t); if (q.mode === 'leap' && mode !== 'leap') { ok(t - last > 20000, 'two hops in ' + (t - last)); last = t; hops++; } mode = q.mode; });
+    ok(hops < 8, hops + ' hops in five minutes');
+  }
 });
 test('desktop: asleep he needs no timer', () => {
   for (let seed = 1; seed < 9; seed++) { const d = cat({ seed }); d.pointer(700, 700, 0); const r = run(d, P([top('a', 300, 400, 900)]), 0, 900000, null, true); ok(d.phase === 'sleep' && r.v.next === null, 'seed ' + seed); }

@@ -12,7 +12,9 @@ const PROPS: &str = "org.freedesktop.DBus.Properties";
 
 /// One line of the menu with the number it keeps for as long as he runs, so a late click never means something else.
 struct Line { id: i32, item: Item, sub: Vec<i32> }
-pub struct Tray { bus: Bus, name: String, title: String, lines: Vec<Line>, top: Vec<i32>, known: Vec<String>, version: u32 }
+pub struct Tray { bus: Bus, name: String, title: String, lines: Vec<Line>, top: Vec<i32>, known: Vec<String>, version: u32,
+    /// Levels of the menu that changed since somebody read them. Plasma keeps each level and reads it again only when told so.
+    stale: std::collections::BTreeSet<i32> }
 
 impl Tray {
     pub fn open() -> Option<Tray> {
@@ -21,7 +23,7 @@ impl Tray {
         if !bus.own(&name) { return None; }
         let rule = format!("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{WATCHER}'");
         let _ = bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", &[&rule]);
-        let mut t = Tray { bus, name, title: String::new(), lines: vec![], top: vec![], known: vec![], version: 0 };
+        let mut t = Tray { bus, name, title: String::new(), lines: vec![], top: vec![], known: vec![], version: 0, stale: Default::default() };
         t.register();
         Some(t)
     }
@@ -31,11 +33,30 @@ impl Tray {
         if self.title != title { self.title = title.into(); let _ = self.bus.signal("/StatusNotifierItem", ITEM, "NewTitle", "", &Put::default()); }
         let old: Vec<Item> = self.top.iter().filter_map(|i| self.line(*i)).map(|l| l.item.clone()).collect();
         if old == items { return; }
-        self.lines.clear();
+        let was = std::mem::take(&mut self.lines);
+        let top = std::mem::take(&mut self.top);
         self.top = self.add(items, "");
         self.version += 1;
-        let mut b = Put::default(); b.u32(self.version); b.u32(0);
-        let _ = self.bus.signal("/Menu", MENU, "LayoutUpdated", "ui", &b);
+        // A mark that only moved is told by itself; trays show that at once, also in a menu that is open.
+        let moved: Vec<(i32, bool)> = self.lines.iter().filter_map(|l| { let o = was.iter().find(|o| o.id == l.id)?; if o.item.on == l.item.on { return None; } Some((l.id, l.item.on?)) }).collect();
+        if !moved.is_empty() {
+            let mut b = Put::default();
+            b.array(8, |b| for (id, on) in &moved { b.align(8); b.i32(*id); b.array(8, |b| { b.align(8); b.str("toggle-state"); b.sig("i"); b.i32(*on as i32); }); });
+            b.array(8, |_| ());
+            let _ = self.bus.signal("/Menu", MENU, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", &b);
+        }
+        // Every level that changed, by its own number: telling only of the top leaves the old marks standing further down.
+        let shown = |lines: &[Line], ids: &[i32]| -> Vec<(i32, String, Option<bool>)> { ids.iter().filter_map(|i| lines.iter().find(|l| l.id == *i)).map(|l| (l.id, l.item.text.clone(), l.item.on)).collect() };
+        let mut levels = vec![];
+        if shown(&was, &top) != shown(&self.lines, &self.top) { levels.push(0); }
+        for l in self.lines.iter().filter(|l| !l.sub.is_empty()) {
+            if was.iter().find(|o| o.id == l.id).is_none_or(|o| shown(&was, &o.sub) != shown(&self.lines, &l.sub)) { levels.push(l.id); }
+        }
+        for id in levels {
+            self.stale.insert(id);
+            let mut b = Put::default(); b.u32(self.version); b.i32(id);
+            let _ = self.bus.signal("/Menu", MENU, "LayoutUpdated", "ui", &b);
+        }
     }
     fn add(&mut self, items: &[Item], above: &str) -> Vec<i32> {
         items.iter().enumerate().map(|(n, i)| {
@@ -83,6 +104,7 @@ impl Tray {
                 let (id, deep) = (g.i32().unwrap_or(0), g.i32().unwrap_or(-1));
                 if id != 0 && self.line(id).is_none() { return self.bus.refuse(m, "org.freedesktop.DBus.Error.InvalidArgs"); }
                 b.u32(self.version); self.layout(id, if deep < 0 { 9 } else { deep }, &mut b);
+                if deep < 0 { self.stale.clear(); } else { self.stale.remove(&id); }
                 "u(ia{sv}av)"
             }
             (MENU, "GetGroupProperties") => {
@@ -104,7 +126,7 @@ impl Tray {
                 self.chosen(id, &what, out);
                 b.array(4, |_| ()); "ai"
             }
-            (MENU, "AboutToShow") => { b.u32(0); "b" }
+            (MENU, "AboutToShow") => { let id = g.i32().unwrap_or(0); b.u32(self.stale.contains(&id) as u32); "b" }
             (MENU, "AboutToShowGroup") => { b.array(4, |_| ()); b.array(4, |_| ()); "aiai" }
             _ => return self.bus.refuse(m, "org.freedesktop.DBus.Error.UnknownMethod"),
         };
@@ -160,4 +182,4 @@ fn pictures(b: &mut Put) {
 }
 
 const ABOUT_ITEM: &str = r#"<node><interface name="org.kde.StatusNotifierItem"><property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/><property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/><property name="WindowId" type="i" access="read"/><property name="IconName" type="s" access="read"/><property name="IconPixmap" type="a(iiay)" access="read"/><property name="ToolTip" type="(sa(iiay)ss)" access="read"/><property name="ItemIsMenu" type="b" access="read"/><property name="Menu" type="o" access="read"/><method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method><signal name="NewTitle"/></interface></node>"#;
-const ABOUT_MENU: &str = r#"<node><interface name="com.canonical.dbusmenu"><property name="Version" type="u" access="read"/><property name="Status" type="s" access="read"/><property name="TextDirection" type="s" access="read"/><method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method><method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/><arg type="a(ia{sv})" direction="out"/></method><method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method><method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method><signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal></interface></node>"#;
+const ABOUT_MENU: &str = r#"<node><interface name="com.canonical.dbusmenu"><property name="Version" type="u" access="read"/><property name="Status" type="s" access="read"/><property name="TextDirection" type="s" access="read"/><method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method><method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/><arg type="a(ia{sv})" direction="out"/></method><method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method><method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method><signal name="ItemsPropertiesUpdated"><arg type="a(ia{sv})"/><arg type="a(ias)"/></signal><signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal></interface></node>"#;

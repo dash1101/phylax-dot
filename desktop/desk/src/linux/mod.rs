@@ -46,7 +46,7 @@ pub struct Linux {
     x: RustConnection, root: Window, win: Window, gc: Gcontext, atoms: Atoms,
     solid: bool,                                  // nothing on this X11 can show clear pixels: cut the window to his shape
     stage: Rect, was: Option<Rect>, up: bool, pet: bool, frame: Vec<u32>,
-    how: How, bus: Option<Bus>, script: Option<std::path::PathBuf>, power: Option<Bus>, tray: Option<tray::Tray>, dpi: f64,
+    how: How, bus: Option<Bus>, script: Option<std::path::PathBuf>, power: Option<Bus>, tray: Option<tray::Tray>, dpi: f64, low: bool,
     seen: Seen, point: Option<(i32, i32)>, ratio: f64, virt: (i32, i32),
     looked: Instant, saver: Instant, raised: Instant, unix: unix::Unix, dirty: bool,
 }
@@ -82,7 +82,7 @@ pub fn open() -> Result<Box<dyn Desk>> {
     let mut l = Linux {
         root: screen.root, win, gc, atoms, solid: !composited || depth != 32, x,
         stage: Rect::new(0, 0, STAGE.0, STAGE.1), was: None, up: false, pet: false, frame: Vec::new(),
-        how: if wayland { How::Blind } else { How::X11 }, bus: None, script: None, power: Bus::system().ok(), tray: tray::Tray::open(), dpi,
+        how: if wayland { How::Blind } else { How::X11 }, bus: None, script: None, power: Bus::system().ok(), tray: tray::Tray::open(), dpi, low: false,
         seen: Seen::default(), point: None, ratio: 1.0, virt: (screen.width_in_pixels as i32, screen.height_in_pixels as i32),
         looked: old, saver: old, raised: old, unix: unix::Unix::new()?, dirty: true,
     };
@@ -97,7 +97,7 @@ pub fn open() -> Result<Box<dyn Desk>> {
 
 /// Numbers from the script in KWin. Everything is checked: it could be anybody on this bus.
 fn read_places(text: &str, seen: &mut Seen, virt: &mut (i32, i32)) -> Option<(i32, i32)> {
-    let (mut p, mut screens, mut windows, mut whole) = (None, Vec::new(), Vec::new(), false);
+    let (mut p, mut screens, mut windows, mut over, mut whole) = (None, Vec::new(), Vec::new(), Vec::new(), false);
     for line in text.lines().take(200) {
         let mut w = line.split(' ');
         let kind = w.next().unwrap_or("");
@@ -112,10 +112,11 @@ fn read_places(text: &str, seen: &mut Seen, virt: &mut (i32, i32)) -> Option<(i3
                 let f = rest.get(4).unwrap_or(&"");
                 windows.push(Win { id, at: Rect::new(*a, *b, *c, *d), active: f.contains('a'), full: f.contains('f'), studio: f.contains('s') });
             }
+            ("m", _, [a, b, c, d]) if *c > 0 && *d > 0 => over.push(Rect::new(*a, *b, *c, *d)),
             _ => {}
         }
     }
-    if whole { seen.screens = screens; seen.windows = windows; }
+    if whole { seen.screens = screens; seen.windows = windows; seen.over = over; }
     p
 }
 
@@ -176,6 +177,7 @@ impl Linux {
                 let r = |a: Rect| Rect::new(q(a.x), q(a.y), q(a.right()) - q(a.x), q(a.bottom()) - q(a.y));
                 for c in &mut s.screens { c.full = r(c.full); c.work = r(c.work); }
                 for c in &mut s.windows { c.at = r(c.at); }
+                for c in &mut s.over { *c = r(*c); }
                 if s != self.seen { self.seen = s; n.changed = true; }
             }
             if let Some((x, y)) = p { let v = Some(((x as f64 * f) as i32, (y as f64 * f) as i32)); if v != self.point { self.point = v; n.moved = true; } }
@@ -245,13 +247,24 @@ impl Linux {
                 Event::Expose(e) if e.count == 0 => { let _ = self.paint(self.was); }
                 Event::PropertyNotify(p) if [self.atoms._NET_CLIENT_LIST_STACKING, self.atoms._NET_ACTIVE_WINDOW, self.atoms._NET_CURRENT_DESKTOP, self.atoms._NET_WORKAREA].contains(&p.atom) => self.dirty = true,
                 Event::VisibilityNotify(v) if v.state != Visibility::UNOBSCURED && self.up && self.raised.elapsed() > Duration::from_secs(1) => {
-                    self.raised = Instant::now();
-                    let _ = self.x.configure_window(self.win, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
+                    self.raise();
                 }
                 _ => {}
             }
         }
         n
+    }
+    /// On top again, but not over an open menu: those are the windows above him that no window manager looks after.
+    fn raise(&mut self) {
+        self.raised = Instant::now();
+        let Some(tree) = self.x.query_tree(self.root).ok().and_then(|c| c.reply().ok()) else { return };
+        let him = self.was.map_or(self.stage, |w| Rect::new(self.stage.x + w.x, self.stage.y + w.y, w.w, w.h));
+        self.low = tree.children.iter().rev().take_while(|w| **w != self.win).take(40).any(|w| {
+            let (a, g) = (self.x.get_window_attributes(*w), self.x.get_geometry(*w));
+            let (Some(a), Some(g)) = (a.ok().and_then(|c| c.reply().ok()), g.ok().and_then(|c| c.reply().ok())) else { return false };
+            a.override_redirect && a.map_state == MapState::VIEWABLE && Rect::new(g.x as i32, g.y as i32, g.width as i32, g.height as i32).meets(&him)
+        });
+        if !self.low { let _ = self.x.configure_window(self.win, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)); }
     }
     /// Sends a part of the stage: clear, with him in it.
     fn paint(&self, part: Option<Rect>) -> Result<()> {
@@ -266,6 +279,17 @@ impl Linux {
         Ok(())
     }
     fn draw(&mut self, p: &Picture) -> Result<()> {
+        let mut px: Vec<u32>;
+        let all = Rect::new(p.x, p.y, p.w, p.h);
+        let mut p = Picture { ..*p };
+        if self.seen.over.iter().any(|o| o.meets(&all)) {           // behind an open menu
+            px = p.px.to_vec();
+            for o in &self.seen.over {
+                for y in (o.y - p.y).max(0)..(o.bottom() - p.y).min(p.h) { let (a, b) = ((o.x - p.x).clamp(0, p.w), (o.right() - p.x).clamp(0, p.w)); px[(y * p.w + a) as usize..(y * p.w + b) as usize].fill(0); }
+            }
+            p.px = &px;
+        }
+        let p = &p;
         let mut at = Rect::new(p.x - self.stage.x, p.y - self.stage.y, p.w, p.h);
         let fits = at.x >= 0 && at.y >= 0 && at.right() <= self.stage.w && at.bottom() <= self.stage.h;
         let size = Rect::new(0, 0, STAGE.0.max(p.w * 2), STAGE.1.max(p.h * 2));
@@ -352,6 +376,7 @@ impl Desk for Linux {
         let end = time.map(|t| Instant::now() + t);
         loop {
             let mut n = self.events();
+            if self.low && self.raised.elapsed() > Duration::from_secs(1) { self.raise(); }
             let h = self.hear(); n.moved |= h.moved; n.changed |= h.changed;
             self.unix.news(&mut n);
             if let Some(t) = &mut self.tray { match t.hear() { Ok(o) => n.orders.extend(o), Err(_) => self.tray = None } }
@@ -388,9 +413,10 @@ mod tests {
     #[test]
     fn what_kwin_says() {
         let (mut s, mut v) = (Seen::default(), (1, 1));
-        let p = read_places("v 1920 1080\ns 0 0 1920 1080 0 0 1920 1036\nw 3fa9c1 100 200 800 600 as-\nw zz 1 2 3 4 -\nw 1f 0 0 0 0 -\nw 2 0 0 1920 1080 f-\np 5 6\n", &mut s, &mut v);
+        let p = read_places("v 1920 1080\ns 0 0 1920 1080 0 0 1920 1036\nw 3fa9c1 100 200 800 600 as-\nw zz 1 2 3 4 -\nw 1f 0 0 0 0 -\nw 2 0 0 1920 1080 f-\nm 10 20 200 90\nm 1 2 0 4\np 5 6\n", &mut s, &mut v);
         assert_eq!((p, v, s.screens.len(), s.windows.len()), (Some((5, 6)), (1920, 1080), 1, 2));
         assert!(s.windows[0].active && s.windows[0].studio && !s.windows[0].full && s.windows[1].full);
+        assert_eq!(s.over, [Rect::new(10, 20, 200, 90)]);
         let before = s.clone();
         assert_eq!(read_places("p 7 8\n", &mut s, &mut v), Some((7, 8)));
         assert_eq!(s, before, "only the pointer moved");

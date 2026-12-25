@@ -113,9 +113,9 @@ fn on_a_stand_in_for_kde() {
     };
     let text = || std::fs::read_to_string(&says).unwrap();
     until("he found KWin and its scale", 6, &|| text().contains("KDE on Wayland") && text().contains("scale 1.50"));
-    until("he sits on the panel by the pointer", 14, &|| seen().is_some_and(|r| r.3 == 1134 && r.0 > 1400 && r.2 < 1800));
+    until("he sits on the panel by the pointer", 45, &|| seen().is_some_and(|r| r.3 == 1134 && r.0 > 1400 && r.2 < 1800));
     order("workspace.stackingOrder = [win('0b', 200, 400, 500, 300, { active: true })]; workspace.cursorPos = { x: 420, y: 330 };");
-    until("he is on the window", 16, &|| seen().is_some_and(|r| r.3 == 600));
+    until("he is on the window", 90, &|| seen().is_some_and(|r| r.3 == 600));
     order("workspace.stackingOrder[0].frameGeometry = { x: 240, y: 440, width: 500, height: 300 };");
     until("he rides along", 2, &|| seen().is_some_and(|r| r.3 == 660));
     // He stalls for a while with the pointer moving all the time. Afterwards the two must find each other again.
@@ -126,12 +126,18 @@ fn on_a_stand_in_for_kde() {
     std::thread::sleep(Duration::from_millis(1200));
     order("workspace.stackingOrder[0].frameGeometry = { x: 240, y: 480, width: 500, height: 260 };");
     until("he still follows after a stall", 3, &|| seen().is_some_and(|r| r.3 == 720));
+    // A menu opens over him: he is behind it, and whole again when it closes. All in KWin's units, his are 1.5 times as many.
+    let whole = seen().unwrap();
+    order(&format!("workspace.stackingOrder.push({{ popupWindow: true, managed: true, frameGeometry: {{ x: {}, y: 300, width: 300, height: 400 }} }});", (whole.0 + whole.2) / 3));
+    until("behind the menu", 3, &|| seen().is_some_and(|r| r.2 <= (whole.0 + whole.2) / 2 + 2));
+    order("workspace.stackingOrder.pop();");
+    until("the menu is closed", 5, &|| seen().is_some_and(|r| r.2 - r.0 > 24));
     order("workspace.stackingOrder[0].desktops = [{}];");
     until("another desktop: he drops", 5, &|| seen().is_some_and(|r| r.3 == 1134));
     order("workspace.stackingOrder = [win('0c', 0, 0, 1280, 800, { fullScreen: true, active: true })];");
     until("full screen: he is away", 2, &|| seen().is_none());
     order("workspace.stackingOrder = [win('0d', 0, 0, 1280, 756, { active: true })];");
-    until("a window fills the screen: he sleeps down on the panel", 20, &|| seen().is_some_and(|r| r.3 == 1200) && text().lines().last().unwrap().contains(" sleep") | text().contains(" breath"));
+    until("a window fills the screen: he sleeps down on the panel", 60, &|| seen().is_some_and(|r| r.3 == 1200) && text().lines().last().unwrap().contains(" sleep") | text().contains(" breath"));
     // Nothing moves: nothing is sent.
     std::thread::sleep(Duration::from_secs(3));
     let n = log.lock().unwrap().len(); std::thread::sleep(Duration::from_secs(3));

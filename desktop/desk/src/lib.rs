@@ -40,9 +40,9 @@ pub struct Screen { pub full: Rect, pub work: Rect }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Win { pub id: u64, pub at: Rect, pub active: bool, pub full: bool, pub studio: bool }
 
-/// What the system told us. Windows from the lowest to the highest.
+/// What the system told us. Windows from the lowest to the highest. over: open menus and the like; he is drawn behind them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Seen { pub screens: Vec<Screen>, pub windows: Vec<Win>, pub calm: bool }
+pub struct Seen { pub screens: Vec<Screen>, pub windows: Vec<Win>, pub calm: bool, pub over: Vec<Rect> }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ledge { pub id: String, pub x0: i32, pub x1: i32, pub y: i32, pub ox: i32, pub room: i32, pub refuge: bool, pub tall: i32,
@@ -236,7 +236,7 @@ impl Devices {
 mod tests {
     use super::*;
     fn seen(windows: Vec<Win>) -> Seen {
-        Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, calm: false }
+        Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, ..Default::default() }
     }
     fn win(id: u64, x: i32, y: i32, w: i32, h: i32) -> Win { Win { id, at: Rect::new(x, y, w, h), ..Default::default() } }
     fn edges(w: &World, id: &str) -> Vec<(i32, i32)> { w.ledges.iter().filter(|l| l.id == id).map(|l| (l.x0, l.x1)).collect() }

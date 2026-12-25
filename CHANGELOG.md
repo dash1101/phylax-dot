@@ -1,5 +1,16 @@
 # What is new in Dot
 
+## 0.2.2
+
+- **Calm.** He waits until the pointer has come to rest, looks up, and walks over without hurry. Small moves do not count, he stops beside the pointer and not under it, and then he rests a good while. He trots only on long ways, and hops to another window only now and then.
+- **Follows me: now and then** is the usual now. "A lot" is livelier, and still much calmer than 0.2.1.
+- **His paws stay where he puts them** in a gallop, and he ducks before a jump and lands after it.
+- **Two sizes on a plain screen, small and large.** Large is what was called middle; the old large is gone. On a display that enlarges at least 1.75 times there is a medium between them. Below that it could not be sharp.
+- **Fixed: every size and every "follows me" looked chosen** in the menu on KDE, once each had been chosen.
+- **Fixed: he covered his own menu.** He is behind open menus, tips and messages now.
+- **Fixed: a command in the very moment he starts** could end him.
+- **A new yawn**, without the red mouth.
+
 ## 0.2.1
 
 - **He follows you again.** He sets out at once, runs in a gallop, and comes along the nearest free edge also while you work in a window. Visits wait until the pointer has rested, and end when it moves.

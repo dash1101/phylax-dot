@@ -11,6 +11,7 @@ static QUIT: AtomicBool = AtomicBool::new(false);
 static RELOAD: AtomicBool = AtomicBool::new(false);
 static PIPE: AtomicI32 = AtomicI32::new(-1);
 
+fn listen() { for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, caught as extern "C" fn(libc::c_int) as libc::sighandler_t); } } }
 extern "C" fn caught(n: libc::c_int) {
     if n == libc::SIGHUP { RELOAD.store(true, Ordering::SeqCst); } else { QUIT.store(true, Ordering::SeqCst); }
     unsafe { libc::write(PIPE.load(Ordering::SeqCst), b"x".as_ptr().cast(), 1); }
@@ -24,8 +25,7 @@ impl Unix {
         for f in p { unsafe { libc::fcntl(f, libc::F_SETFL, libc::O_NONBLOCK); libc::fcntl(f, libc::F_SETFD, libc::FD_CLOEXEC); } }
         let u = unsafe { Unix { r: OwnedFd::from_raw_fd(p[0]), w: Arc::new(OwnedFd::from_raw_fd(p[1])) } };
         PIPE.store(p[1], Ordering::SeqCst);
-        orders();                                                  // meant for one who is gone
-        for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, caught as extern "C" fn(libc::c_int) as libc::sighandler_t); } }
+        listen();
         Ok(u)
     }
     pub fn news(&self, n: &mut News) {
@@ -61,6 +61,8 @@ impl Lock {
             if tries > 30 { return None; }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        orders();                                                  // meant for one who is gone
+        listen();                                                  // from here on others see him: a knock must not end him while he gets ready
         f.set_len(0).ok()?; f.rewind().ok()?; write!(f, "{}", std::process::id()).ok()?;
         Some(Lock(f))
     }

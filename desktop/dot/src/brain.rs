@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 const GLUE: &str = r#"
 var dot;
-function begin(scale, seed, alone, lazy) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true, lazy: lazy }); }
-function lazy(on) { dot.lazy = on; }
+function begin(scale, seed, alone, lively) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true, lively: lively }); }
+function lively(on) { dot.lively = on; }
 function keep(on) { dot.keep(on); }
 function bye(now) { dot.bye(now); }
 function come(x, y, now) { dot.call(x, y, now); }
@@ -37,7 +37,7 @@ pub struct Brain { ctx: Context, _rt: Runtime, t0: Instant, until: Arc<AtomicU64
 type R<T> = Result<T, String>;
 
 impl Brain {
-    pub fn new(scale: i32, seed: u32, alone: bool, lazy: bool) -> R<Brain> {
+    pub fn new(scale: i32, seed: u32, alone: bool, lively: bool) -> R<Brain> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         rt.set_memory_limit(24 << 20);
         rt.set_max_stack_size(256 << 10);
@@ -52,7 +52,7 @@ impl Brain {
             }
             Ok(())
         })?;
-        b.call::<_, ()>("begin", (scale, seed, alone, lazy))?;
+        b.call::<_, ()>("begin", (scale, seed, alone, lively))?;
         Ok(b)
     }
     fn call<A, T>(&self, name: &str, args: A) -> R<T> where A: for<'js> rquickjs::function::IntoArgs<'js>, T: for<'js> rquickjs::FromJs<'js> {
@@ -64,7 +64,7 @@ impl Brain {
     }
     pub fn see(&self, world: &str) -> R<()> { self.call("see", (world,)) }
     pub fn point(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("point", (x, y, now)) }
-    pub fn lazy(&self, on: bool) -> R<()> { self.call("lazy", (on,)) }
+    pub fn lively(&self, on: bool) -> R<()> { self.call("lively", (on,)) }
     pub fn keep(&self, on: bool) -> R<()> { self.call("keep", (on,)) }
     pub fn bye(&self, now: f64) -> R<()> { self.call("bye", (now,)) }
     pub fn come(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("come", (x, y, now)) }
@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use desk::{arrange, Rect, Screen, Seen, Win};
     fn seen() -> Seen {
-        Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows: vec![Win { id: 9, at: Rect::new(500, 400, 900, 500), studio: true, ..Default::default() }], calm: false }
+        Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows: vec![Win { id: 9, at: Rect::new(500, 400, 900, 500), studio: true, ..Default::default() }], ..Default::default() }
     }
     /// Runs him through the same engine as the web page, with edges made from windows.
     fn run(b: &mut Brain, t: &mut f64, ms: f64) -> View {
@@ -118,7 +118,7 @@ mod tests {
         let mut t = 0.0;
         run(&mut b, &mut t, 1500.0);
         b.point(1700, 1000, t).unwrap();
-        let v = run(&mut b, &mut t, 6500.0);
+        let v = run(&mut b, &mut t, 26000.0);
         assert!((1560..1760).contains(&v.x), "came along the panel: {v:?}");
         b.device(true, Some(90), t).unwrap();
         let v = run(&mut b, &mut t, 12000.0);
@@ -132,7 +132,7 @@ mod tests {
     /// Half an hour of somebody at work: the pointer wanders in the active window, rests while they type, and goes elsewhere at
     /// times. Gives the share of the time he spent on each edge, and how often he came to a window.
     fn work(windows: Vec<Win>, scale: i32, seed: u32) -> (std::collections::BTreeMap<String, f64>, u32) {
-        let s = Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, calm: false };
+        let s = Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, ..Default::default() };
         let b = Brain::new(scale, seed, false, false).unwrap();
         let w = arrange(&s, scale, None);
         b.see(&w.json()).unwrap();
@@ -191,7 +191,7 @@ mod tests {
                 assert!(can || n == 0);
                 all += n; no += (n == 0) as i32;
             }
-            assert!(!can || no == 0 && all >= 5, "{name}: {all} visits in an hour");
+            assert!(!can || no == 0 && all >= 2, "{name}: {all} visits in an hour");
         }
     }
     #[test]

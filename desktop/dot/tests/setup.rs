@@ -36,6 +36,14 @@ fn comes_and_goes_without_a_trace() {
     assert!(say(&p, &["size", "3"]).0 && !say(&p, &["size", "7"]).0);
     std::thread::sleep(Duration::from_millis(500));
     assert!(say(&p, &["status"]).1.contains("here"), "still here after a new size");
+    for _ in 0..8 {                                    // a word in the moment he starts must not end him
+        assert!(say(&p, &["stop"]).0);
+        let mut him = Command::new(&p).arg("run").env_clear().env("HOME", &home).env("XDG_RUNTIME_DIR", &run).env("DISPLAY", &display).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        while !say(&p, &["stay"]).0 { assert!(him.try_wait().unwrap().is_none(), "ended while starting"); }
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(him.try_wait().unwrap().is_none(), "ended by a word while starting");
+        std::thread::spawn(move || him.wait());
+    }
     let (ok, t) = say(me, &["install"]); assert!(ok, "over a running one: {t}");
     assert!(say(&p, &["autostart", "on"]).0 && home.join(".config/autostart/app.phylaxlabs.Dot.desktop").exists());
     assert!(say(&p, &["look"]).1.contains("X11"), "the running one answers");

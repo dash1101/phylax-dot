@@ -1,4 +1,4 @@
-// How well does he come along? Ten minutes of somebody at work, always the same ones, on ordinary desktops.
+// How well does he come along, and how calmly? Ten minutes of somebody at work, always the same ones, on ordinary desktops.
 //   node tests/follow.js [engine.js]     prints the numbers; tests/engine.test.js keeps them from fading
 // The way of a hand: quick at first, slower at the end, then a rest. Most of it inside the window in front.
 function paths(kind, seed) {
@@ -30,35 +30,39 @@ function world(wins, s) {
   wins.forEach((q, i) => { if (q[1] >= 41 * s) l.push({ id: 'w' + i, x0: q[0] + 9 * Math.min(s, 2), x1: q[0] + q[2] - 9 * Math.min(s, 2), y: q[1], ox: q[0], room: q[3], perch: true, busy: i === 0, wide: q[2], ends: 140 }); });
   return { bounds: FULL, ledges: l, quiet: [{ x: wins[0][0], y: wins[0][1], w: wins[0][2], h: wins[0][3] }] };
 }
-// For every stop of the pointer that lasts: does he set out, how soon, and how near does he come (sideways, in pixels of the screen)?
+// How near he is while the pointer rests, and how calm he is on the way. In a minute: hops, starts, turns on the way.
 function measure(E, ART, o, wins, kind, seed) {
-  const s = o.scale, d = new E.Dot(Object.assign({ art: ART, seed }, o)), w = world(wins, s), p = paths(kind, seed);
-  let i = 0, k = 0, t = 0, due = 0, moving = 0, last = 0, near = [], wait = [], came = 0, asked = 0, cur = null, from = 0;
-  while (t < 600000) {
+  const s = o.scale, d = new E.Dot(Object.assign({ art: ART, seed }, o)), w = world(wins, s), p = paths(kind, seed), END = 600000;
+  let i = 0, k = 0, t = 0, due = 0, last = 0, cur = null, hops = 0, starts = 0, turns = 0, fast = 0, moving = 0, near = 0, still = 0, long = 0, came = 0;
+  let mode = 'new', dir = 0, x = 0, since = 0, rest = 0, stepAt = 0, quick = false;
+  while (t < END) {
     while (i < p.out.length && p.out[i][0] <= t) { d.pointer(p.out[i][1], p.out[i][2], t); i++; due = t; }
-    if (k < p.stops.length && p.stops[k].t <= t) {
-      cur = p.stops[k++]; from = d.x;
-      cur.ask = cur.rest >= 1500 && Math.abs(d.x - cur.x) > 150; if (cur.ask) asked++;
-      cur.done = false;
-    }
+    if (k < p.stops.length && p.stops[k].t <= t) cur = p.stops[k++];
     if (t >= due) { const v = d.step(t, w); due = v.next === null ? 1e18 : t + Math.max(1, v.next); }
-    if (d.mode !== 'rest' && d.mode !== 'away') moving += t - last;
-    last = t;
-    if (cur && cur.ask && !cur.done) {
-      if (Math.abs(d.x - from) > 12 && (cur.x - from) * (d.x - from) > 0 && cur.went === undefined) { cur.went = t - cur.t; wait.push(cur.went); }
-      if (Math.abs(d.x - cur.x) <= 100) { cur.done = true; came++; }
-    }
-    if (cur && t < cur.t + cur.rest) near.push(Math.abs(d.x - cur.x));
-    t += 16;
+    const up = d.mode === 'leap' && !d.air.low;
+    if (up && mode !== 'hop') hops++;
+    const going = d.mode === 'walk' || d.mode === 'wait' || d.mode === 'leap' || d.mode === 'fall';
+    if (going && mode === 'rest') { starts++; rest = Math.max(rest, t - since); dir = d.dir; }
+    if (!going && mode !== 'rest') since = t;
+    if (going && d.dir !== dir) { turns++; dir = d.dir; }
+    if (d.x !== x) { quick = d.mode === 'walk' && t - stepAt < 40 || /^run/.test(d.frame) || d.mode === 'leap' && d.air.low; stepAt = t; x = d.x; }
+    mode = up ? 'hop' : going ? 'going' : 'rest';
+    const dt = t - last; last = t;
+    if (going) { moving += dt; if (quick) fast += dt; }
+    if (cur && t < cur.t + cur.rest) { still += dt; if (Math.abs(d.x - cur.x) < 300) near += dt; }
+    if (cur && cur.rest > 8000 && !cur.done && t >= cur.t + cur.rest - 100) { cur.done = 1; long++; if (Math.abs(d.x - cur.x) < 250) came++; }
+    t += 8;
   }
-  near.sort((a, b) => a - b); wait.sort((a, b) => a - b);
-  return { came: came / Math.max(1, asked), soon: wait.length / Math.max(1, asked), wait: wait[wait.length >> 1] || 0, near: near[near.length >> 1], moving: moving / 600000 };
+  rest = Math.max(rest, mode === 'rest' ? END - since : 0);
+  return { near: near / still, came, long, hops: hops / 10, starts: starts / 10, turns: turns / 10, fast: fast / END, moving: moving / END, rest: rest / 1000 };
 }
 function all(E, ART, o) {
   const out = {};
   for (const name in DESKS) for (const kind of ['read', 'write', 'busy']) {
-    const r = [1, 2, 3].map(seed => measure(E, ART, o, DESKS[name], kind, seed)), m = k => r.reduce((a, q) => a + q[k], 0) / 3;
-    out[name + ', ' + kind] = { came: m('came'), soon: m('soon'), wait: m('wait'), near: m('near'), moving: m('moving') };
+    const r = [1, 2, 3].map(seed => measure(E, ART, o, DESKS[name], kind, seed)), q = {};
+    for (const k in r[0]) q[k] = r.reduce((a, v) => a + v[k], 0) / 3;
+    q.rest = Math.max(...r.map(v => v.rest));
+    out[name + ', ' + kind] = q;
   }
   return out;
 }
@@ -67,6 +71,10 @@ if (require.main === module) {
   const E = require(require('path').resolve(process.argv[2] || __dirname + '/../engine/dot.js')), ART = require('../art/dot-art.js');
   const o = JSON.parse(process.argv[3] || '{"scale":1,"desk":true}');
   const r = all(E, ART, o);
-  console.log('                                              came near  set out  after ms  distance  moving');
-  for (const k in r) console.log(k.padEnd(48) + `${(r[k].came * 100).toFixed(0)} %`.padStart(6) + `${(r[k].soon * 100).toFixed(0)} %`.padStart(10) + r[k].wait.toFixed(0).padStart(8) + r[k].near.toFixed(0).padStart(10) + `${(r[k].moving * 100).toFixed(0)} %`.padStart(9));
+  const show = (n, q) => console.log(n.padEnd(42) + `${(q.near * 100).toFixed(0)} %`.padStart(7) + (q.long ? `${(q.came / q.long * 100).toFixed(0)} %` : '-').padStart(7) + q.hops.toFixed(1).padStart(7) + q.starts.toFixed(1).padStart(8)
+    + q.turns.toFixed(1).padStart(7) + `${(q.fast * 100).toFixed(0)} %`.padStart(7) + `${(q.moving * 100).toFixed(0)} %`.padStart(8) + q.rest.toFixed(0).padStart(9));
+  console.log(''.padEnd(42) + '   near   came   hops  starts  turns   fast  moving  longest');
+  const sum = {};
+  for (const k in r) { show(k, r[k]); const g = sum[k.split(', ')[1]] = sum[k.split(', ')[1]] || {}; for (const q in r[k]) g[q] = q === 'rest' ? Math.max(g[q] || 0, r[k][q]) : (g[q] || 0) + r[k][q] / 4; }
+  for (const k in sum) show('ALL DESKTOPS, ' + k, sum[k]);
 }

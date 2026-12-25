@@ -10,6 +10,57 @@ use std::time::{Duration, Instant};
 struct Kids(Vec<Child>, std::path::PathBuf);
 impl Drop for Kids { fn drop(&mut self) { for c in self.0.iter_mut().rev() { let _ = c.kill(); let _ = c.wait(); } let _ = std::fs::remove_dir_all(&self.1); } }
 
+/// The menu as Plasma 6.3.6 keeps it (plasma-workspace, libdbusmenuqt/dbusmenuimporter.cpp): it asks for one level at a time,
+/// keeps what it has, and asks again only when it is told that this very level changed. A click sets the mark at once.
+struct Plasma { at: std::collections::BTreeMap<String, Vec<(String, String, bool, bool)>>, skip: std::collections::BTreeSet<String> }       // level: id, label, round, set
+type Ask<'a> = &'a dyn Fn(&str, &str, &[&str]) -> String;
+impl Plasma {
+    fn refresh(&mut self, g: Ask, id: &str) {
+        let m = g("/Menu", "com.canonical.dbusmenu.GetLayout", &[id, "1", "[]"]);
+        let old = self.at.remove(id).unwrap_or_default();
+        let new = m.split("<(").skip(1).filter_map(|p| {
+            let (n, rest) = p.split_once(',')?;
+            let label = rest.split("'label': <'").nth(1)?.split('\'').next()?.to_string();
+            let was = old.iter().find(|o| o.0 == n).is_some_and(|o| o.3);
+            let set = if rest.contains("'toggle-state'") { rest.contains("'toggle-state': <1>") } else { was };
+            Some((n.to_string(), label, rest.contains("'radio'"), set))
+        }).collect();
+        self.at.insert(id.into(), new);
+    }
+    fn open(&mut self, g: Ask, id: &str) {
+        let new = g("/Menu", "com.canonical.dbusmenu.AboutToShow", &[id]).contains("true");
+        g("/Menu", "com.canonical.dbusmenu.Event", &[id, "opened", "<''>", "0"]);
+        if new || self.at.get(id).is_none_or(|l| l.is_empty()) { self.skip.insert(id.into()); self.refresh(g, id); }
+    }
+    fn click(&mut self, g: Ask, level: &str, label: &str) {
+        let l = self.at.get_mut(level).unwrap().iter_mut().find(|l| l.1 == label).unwrap_or_else(|| panic!("no {label}"));
+        if !(l.2 && l.3) { l.3 = !l.3; }
+        let id = l.0.clone();
+        g("/Menu", "com.canonical.dbusmenu.Event", &[&id, "clicked", "<''>", "0"]);
+        g("/Menu", "com.canonical.dbusmenu.Event", &["0", "closed", "<''>", "0"]);
+    }
+    /// What he announced since the last time.
+    fn told(&mut self, g: Ask, bus: &mut Bus) {
+        std::thread::sleep(Duration::from_millis(400));
+        for m in bus.poll().unwrap() {
+            if m.member == "ItemsPropertiesUpdated" {
+                let mut b = Get::new(&m.body); b.u32(); b.eight();
+                while let (Some(id), Some(_)) = (b.i32(), b.u32()) {
+                    b.eight();
+                    if b.str().as_deref() != Some("toggle-state") || b.sig().as_deref() != Some("i") { break; }
+                    let on = b.i32() == Some(1); b.eight();
+                    for l in self.at.values_mut().flatten().filter(|l| l.0 == id.to_string()) { l.3 = on; }
+                }
+            }
+            if m.member != "LayoutUpdated" { continue; }
+            let mut b = Get::new(&m.body); b.u32(); let id = b.i32().unwrap().to_string();
+            if self.skip.remove(&id) { continue; }
+            if id == "0" || self.at.contains_key(&id) { self.refresh(g, &id); }
+        }
+    }
+    fn set(&self, level: &str) -> Vec<&str> { self.at[level].iter().filter(|l| l.3).map(|l| l.1.as_str()).collect() }
+}
+
 #[test]
 fn menu_and_words() {
     if Command::new("gdbus").arg("help").output().is_err() { eprintln!("SKIPPED: gdbus is not installed"); return; }
@@ -56,12 +107,23 @@ fn menu_and_words() {
     say(&["stay"]); std::thread::sleep(Duration::from_millis(200)); assert!(checked("Stay here"), "said twice it still holds");
     choose("Stay here"); assert!(!checked("Stay here"));
     say(&["stay"]); std::thread::sleep(Duration::from_millis(200)); choose("Come along"); assert!(!checked("Stay here"));
-    assert!(checked("Small")); choose("Large"); assert!(checked("Large") && kept().contains("size = 3"));
+    assert!(checked("Small")); choose("Large"); assert!(checked("Large") && kept().contains("size = 2"));
     assert!(say(&["size", "auto"]).is_empty()); std::thread::sleep(Duration::from_millis(400)); assert!(checked("Small") && !kept().contains("size"));
-    let m = menu(); let sizes = &m[m.find("'Small'").unwrap()..m.find("'Large'").unwrap() + 90];
-    assert_eq!((sizes.matches("'radio'").count(), sizes.matches("'toggle-state': <1>").count()), (3, 1), "round marks, one of them set: {sizes}");
-    choose("Now and then"); assert!(checked("Now and then") && !checked("A lot") && kept().contains("follow = seldom"));
-    choose("A lot"); assert!(checked("A lot") && !kept().contains("follow"));
+    // The same in Plasma's eyes: open, choose, open again, more than once.
+    let mut ears = Bus::open(&address).unwrap();
+    ears.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", &["type='signal',interface='com.canonical.dbusmenu'"]).unwrap();
+    let mut p = Plasma { at: Default::default(), skip: Default::default() };
+    p.refresh(&g, "0");
+    let (size, follow) = (id("Size"), id("Follows me"));
+    for (level, picks) in [(&size, ["Large", "Small", "Large", "Large", "Small"]), (&follow, ["A lot", "Now and then", "A lot", "A lot", "Now and then"])] {
+        for pick in picks {
+            p.open(&g, "0"); p.open(&g, level); p.click(&g, level, pick); p.told(&g, &mut ears);
+            assert_eq!(p.set(level), [pick], "one mark right after choosing");
+            p.open(&g, level); assert_eq!(p.set(level), [pick], "and when it opens again"); p.told(&g, &mut ears);
+        }
+    }
+    choose("A lot"); assert!(checked("A lot") && !checked("Now and then") && kept().contains("follow = often"));
+    choose("Now and then"); assert!(checked("Now and then") && !kept().contains("follow"));
     let auto = dir.join("home/.config/autostart/app.phylaxlabs.Dot.desktop");
     choose("Start with the computer"); assert!(checked("Start with the computer") && std::fs::read_to_string(&auto).unwrap().contains("phylax-dot"), "not installed: this very file");
     choose("Start with the computer"); assert!(!checked("Start with the computer") && !auto.exists());
@@ -84,7 +146,7 @@ fn menu_and_words() {
     std::thread::sleep(Duration::from_secs(4)); assert_eq!(say(&["status"]), "Dot is here.\n"); assert!(!kept().contains("away"));
     say(&["later", "60"]); std::thread::sleep(Duration::from_millis(400));
     let v = env!("CARGO_PKG_VERSION");
-    assert_eq!(say(&["settings"]), format!("version = {v}\nstate = later\nminutes = 60\nname = Dot\nfollow = often\nsize = auto\nautostart = off\n"));
+    assert_eq!(say(&["settings"]), format!("version = {v}\nstate = later\nminutes = 60\nname = Dot\nfollow = seldom\nsize = auto\nautostart = off\n"));
     say(&["come"]); std::thread::sleep(Duration::from_millis(300)); assert!(say(&["settings"]).contains("state = here\n"));
     assert!(say(&["look"]).contains("whether he can sit on them") && !dir.join("phylax-dot.look").exists(), "he says what he sees while he runs");
 

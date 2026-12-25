@@ -17,6 +17,10 @@ function look() {
     var list = workspace.stackingOrder, from = Math.max(0, list.length - 80);
     for (i = from; i < list.length; i++) {
         w = list[i];
+        if (w && (w.popupWindow || w.appletPopup || w.notification || w.criticalNotification) && !w.hidden && !w.deleted) {
+            out += "m " + r(w.frameGeometry) + "\n";         // a menu, a tip, a message: he stays behind it
+            continue;
+        }
         if (!w || !w.managed || !(w.normalWindow || w.dialog || w.utility) || w.minimized || w.hidden || w.deleted) continue;
         if (!w.onAllDesktops && w.desktops.length && w.desktops.indexOf(here) < 0) continue;
         if (w.activities.length && w.activities.indexOf(act) < 0) continue;

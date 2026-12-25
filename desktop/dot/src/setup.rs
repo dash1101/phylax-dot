@@ -17,9 +17,9 @@ fn settings_file() -> PathBuf {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-/// seldom: he comes after the pointer only now and then. size: None is as large as the display wants. away: he comes back at this second (of the clock that starts in 1970).
-pub struct Settings { pub name: String, pub size: Option<f64>, pub seldom: bool, pub away: Option<u64> }
-impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: None, seldom: false, away: None } } }
+/// often: he comes after the pointer more than now and then. size: None is as large as the display wants. away: he comes back at this second (of the clock that starts in 1970).
+pub struct Settings { pub name: String, pub size: Option<f64>, pub often: bool, pub away: Option<u64> }
+impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: None, often: false, away: None } } }
 impl Settings {
     pub fn read() -> Settings { Settings::from(&fs::read_to_string(settings_file()).unwrap_or_default()) }
     pub fn from(text: &str) -> Settings {
@@ -28,7 +28,7 @@ impl Settings {
             match k {
                 "name" => if let Some(n) = name(v) { s.name = n; },
                 "size" => s.size = size(v),
-                "follow" => s.seldom = v == "seldom",
+                "follow" => s.often = v == "often",
                 "away" => s.away = v.parse().ok(),
                 _ => {}
             }
@@ -40,7 +40,7 @@ impl Settings {
         fs::create_dir_all(f.parent().unwrap())?;
         let mut t = format!("name = {}\n", self.name);
         if let Some(n) = self.size { t += &format!("size = {n}\n"); }
-        if self.seldom { t += "follow = seldom\n"; }
+        if self.often { t += "follow = often\n"; }
         if let Some(n) = self.away { t += &format!("away = {n}\n"); }
         fs::write(f, t)
     }
@@ -55,7 +55,8 @@ pub fn name(v: &str) -> Option<String> {
     let n: String = v.trim().chars().filter(|c| !c.is_control()).take(24).collect();
     (!n.is_empty()).then_some(n)
 }
-pub fn size(v: &str) -> Option<f64> { v.trim().trim_start_matches('x').parse().ok().filter(|n| [1.0, 1.5, 2.0, 3.0].contains(n)) }
+/// 3 was the largest up to 0.2.1; it was too large on every desk, and what was stored then is 2 now.
+pub fn size(v: &str) -> Option<f64> { v.trim().trim_start_matches('x').parse().ok().filter(|n| [1.0, 1.5, 2.0, 3.0].contains(n)).map(|n: f64| n.min(2.0)) }
 
 #[cfg_attr(windows, allow(dead_code))]
 struct Places { program: PathBuf, autostart: Option<PathBuf>, files: Vec<(PathBuf, Vec<u8>)>, folders: Vec<PathBuf> }
@@ -171,7 +172,7 @@ mod tests {
     #[test]
     fn settings() {
         assert_eq!(Settings::from(""), Settings::default());
-        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: Some(3.0), seldom: false, away: None });
+        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: Some(2.0), often: false, away: None });
         assert_eq!(Settings::from("size = 99\nname =\n"), Settings::default());
         assert_eq!((size("x1.5"), size("2"), size("nan"), size("-1")), (Some(1.5), Some(2.0), None, None));
     }

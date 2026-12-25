@@ -105,7 +105,7 @@ fn on_x11() {
     s.wins.clear(); s.tell();                                                       // but not in his way
     s.point(1000, 700);
     s.run(None);
-    s.until("he sits on the panel beside the pointer", 12, |s| s.seen().is_some_and(|r| r.3 == PANEL as i32 && r.0 > 850 && r.2 < 1160) && s.state() == "sit");
+    s.until("he sits on the panel beside the pointer", 45, |s| s.seen().is_some_and(|r| r.3 == PANEL as i32 && r.0 > 850 && r.2 < 1160) && s.state() == "sit");
     s.picture("1-panel.ppm");
 
     // Clicks go through him to the window behind, and nobody loses the focus.
@@ -121,7 +121,7 @@ fn on_x11() {
     // A window: he visits it by himself after a while. It moves: he rides along. It goes: he drops.
     let w = s.window(300, 420, 500, 250, "a\0A\0");
     s.point(480, 330);
-    s.until("he is on the window", 60, |s| s.seen().is_some_and(|r| r.3 == 420) && ["sit", "wag", "blink", "ears", "loaf", "lie"].contains(&s.state().as_str()));
+    s.until("he is on the window", 120, |s| s.seen().is_some_and(|r| r.3 == 420) && ["sit", "wag", "blink", "ears", "loaf", "lie"].contains(&s.state().as_str()));
     s.picture("2-window.ppm");
     let x = s.seen().unwrap().0;
     s.x.configure_window(w, &ConfigureWindowAux::new().x(350).y(460)).unwrap(); s.x.sync().unwrap();
@@ -134,7 +134,7 @@ fn on_x11() {
     let mut u = UnixStream::connect(s.dir.join("phylax-dot.sock")).unwrap();
     writeln!(u, "DOT/1 connected kind=d2 signal=90").unwrap();
     s.until("he charges up", 6, |s| s.says().contains(" charge"));
-    s.until("he is on Studio's window", 14, |s| s.seen().is_some_and(|r| r.3 == 400) && ["listen", "sit"].contains(&s.state().as_str()));
+    s.until("he is on Studio's window", 40, |s| s.seen().is_some_and(|r| r.3 == 400) && ["listen", "sit"].contains(&s.state().as_str()));
     s.picture("3-studio.ppm");
     drop(u);
 
