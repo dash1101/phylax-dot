@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 const GLUE: &str = r#"
 var dot;
-function begin(scale, seed, alone) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone }); }
+function begin(scale, seed, alone) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true }); }
 var world = null;
 function see(json) { world = JSON.parse(json); }
 function point(x, y, now) { dot.pointer(x, y, now); }
@@ -119,6 +119,72 @@ mod tests {
         b.device(false, None, t).unwrap();
         let v = run(&mut b, &mut t, 400000.0);
         assert!(!v.awake && v.next.is_none(), "asleep without a timer: {v:?}");
+    }
+    fn win(id: u64, x: i32, y: i32, w: i32, h: i32, active: bool) -> Win { Win { id, at: Rect::new(x, y, w, h), active, ..Default::default() } }
+    /// Half an hour of somebody at work: the pointer wanders in the active window, rests while they type, and goes elsewhere at
+    /// times. Gives the share of the time he spent on each edge, and how often he came to a window.
+    fn work(windows: Vec<Win>, scale: i32, seed: u32) -> (std::collections::BTreeMap<String, f64>, u32) {
+        let s = Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, calm: false };
+        let b = Brain::new(scale, seed, false).unwrap();
+        let w = arrange(&s, scale, None);
+        b.see(&w.json()).unwrap();
+        let home = s.windows.iter().find(|q| q.active).map_or(Rect::new(0, 0, 1920, 1036), |q| q.at);
+        let mut a = seed;
+        let mut rnd = move |n: i32| { a = a.wrapping_mul(1664525).wrapping_add(1013904223); ((a >> 8) % n.max(1) as u32) as i32 };
+        let (mut t, mut p, mut to, mut still) = (0.0, (900.0, 500.0), (900.0, 500.0), 0.0);
+        let (mut spent, mut visits, mut last, mut moved, mut due, mut say, mut shown) = (std::collections::BTreeMap::new(), 0, String::new(), 0.0, 0.0, String::new(), false);
+        while t < 1_800_000.0 {
+            if t >= still {
+                let d: (f64, f64) = (to.0 - p.0, to.1 - p.1);
+                let n = (d.0 * d.0 + d.1 * d.1).sqrt();
+                if n < 12.0 {
+                    let r = if rnd(8) == 0 { Rect::new(0, 0, 1920, 1080) } else { home };
+                    to = ((r.x + rnd(r.w)) as f64, (r.y + rnd(r.h)) as f64);
+                    still = t + if rnd(3) == 0 { 4000.0 + rnd(40000) as f64 } else { 200.0 + rnd(1500) as f64 };
+                } else { p.0 += d.0 / n * 12.0; p.1 += d.1 / n * 12.0; b.point(p.0 as i32, p.1 as i32, t).unwrap(); moved = t; due = t; }
+            }
+            if t >= due {
+            let v = b.step(t).unwrap();
+            due = v.next.map_or(1e18, |n| t + n.as_millis() as f64); shown = v.visible;
+            say = b.ctx.with(|c| c.eval("[dot.id, dot.mode, dot.x, dot.y, dot.phase].join(' ')").unwrap());
+            }
+            let q: Vec<&str> = say.split(' ').collect();
+            if shown && q[1] == "rest" {
+                let (x, y): (f64, f64) = (q[2].parse().unwrap(), q[3].parse().unwrap());
+                let k = scale as f64;
+                if t - moved > 9000.0 && !q[0].starts_with("under") {
+                    for z in &w.quiet { assert!(!(x + 23.0 * k > z.x as f64 && x - 23.0 * k < z.right() as f64 && y > z.y as f64 && y - 41.0 * k < z.bottom() as f64), "in the way: {say} at {t}"); }
+                }
+                if q[4] == "lie" { let l = w.ledges.iter().find(|l| l.id == q[0]).unwrap(); assert!(!l.busy, "a tail in the window somebody works in: {say}"); }
+                if q[0] != last { last = q[0].into(); if last.starts_with('w') { visits += 1; } }
+            }
+            let at = if !shown { "away" } else if q[1] == "rest" { q[0] } else { "moving" };
+            *spent.entry(at.to_string()).or_insert(0.0) += 20.0 / 1_800_000.0;
+            t += 20.0;
+        }
+        (spent, visits)
+    }
+    #[test]
+    fn he_visits_windows_on_ordinary_desktops() {
+        let desks: [(&str, Vec<Win>, bool); 6] = [
+            ("one large window", vec![win(1, 160, 90, 1600, 860, true)], true),
+            ("two side by side", vec![win(1, 0, 60, 955, 976, true), win(2, 965, 60, 955, 976, false)], true),
+            ("two side by side from top to bottom", vec![win(1, 0, 0, 960, 1036, true), win(2, 960, 0, 960, 1036, false)], false),
+            ("a maximized one and a smaller one on top", vec![win(1, 0, 0, 1920, 1036, false), win(2, 500, 300, 900, 500, true)], true),
+            ("a window near the top", vec![win(1, 300, 20, 1000, 500, false), win(2, 700, 600, 900, 380, true)], true),
+            ("only a maximized one", vec![win(1, 0, 0, 1920, 1036, true)], false),
+        ];
+        for (name, w, can) in desks {
+            let (mut all, mut no) = (0, 0);
+            for seed in 1..3 {
+                let (spent, n) = work(w.clone(), 1, seed);
+                println!("{name}, {seed}: {n} visits, {:?}", spent.iter().map(|(k, v)| format!("{k} {:.0}%", v * 100.0)).collect::<Vec<_>>());
+                assert!(spent.get("moving").copied().unwrap_or(0.0) < 0.25, "he runs about too much");
+                assert!(can || n == 0);
+                all += n; no += (n == 0) as i32;
+            }
+            assert!(!can || no == 0 && all >= 5, "{name}: {all} visits in an hour");
+        }
     }
     #[test]
     fn a_loop_without_end_is_stopped() {

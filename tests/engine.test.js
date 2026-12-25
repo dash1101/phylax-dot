@@ -159,5 +159,71 @@ test('anything at all for a long time', () => {
   }
   ok(worst < 60, 'never takes long: ' + worst.toFixed(1) + ' ms');
 });
+test('beside a pointer that rests he comes to rest too, on edges of every width', () => {
+  for (const desk of [false, true]) for (const scale of [1, 1.5, 2, 3]) for (let room = 1; room <= 200; room += scale === 1.5 ? 1 : 7) for (const at of [0, .3, .5, 1]) {
+    const lo = 76, hi = lo + room, x0 = lo - 24 * scale, x1 = hi + 24 * scale;
+    const d = make({ scale, desk, own: false, seed: 1 + room % 5 }), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }, { id: 'e', x0, x1, y: 576, room: 200 }] });
+    let r = run(d, w, 0, 1500, null, true);
+    d.pointer(lo + room * at, 556, 1500); let still = 0;
+    r = run(d, w, 1500, 16000, null, true);
+    run(d, w, 17500, 5000, q => { if (q.mode === 'rest') still++; else still = -1e9; });
+    ok(still > 0, `to and fro: ${room} wide, pointer at ${at}, scale ${scale}, desk ${desk}: ${d.mode} ${d.id} ${d.x}`);
+  }
+});
+// ---- on a desktop ----
+const top = (id, x, y, w, o) => Object.assign({ id, x0: x, x1: x + w, y, ox: x, room: 300, perch: true, wide: w, ends: 140, busy: false }, o);
+const P = (tops, o) => Object.assign({ bounds: { x: 0, y: 0, w: 1600, h: 900 }, quiet: [], ledges: [{ id: 'panel', x0: 0, x1: 1600, y: 856, room: 44 }, { id: 'under', x0: 0, x1: 1600, y: 900, refuge: true, tall: 44 }].concat(tops) }, o);
+const cat = (o) => make(Object.assign({ scale: 1, desk: true }, o));
+test('desktop: visits a window by himself, walks along it, and leaves it when somebody starts to work there', () => {
+  let along = 0;
+  for (let seed = 1; seed < 13; seed++) {
+    const d = cat({ seed }), w = P([top('a', 300, 400, 900)]); d.pointer(200, 700, 0);
+    let steps = 0; let r = run(d, w, 0, 75000, q => { if (q.id === 'a' && q.mode === 'walk') steps++; if (q.id === 'a' && q.mode === 'rest') q.was_there = 1; });
+    ok(d.was_there, 'has been there after 75 s, seed ' + seed); if (steps > 60) along++;
+    for (let k = 0; k < 400 && !(d.id === 'a' && d.mode === 'rest'); k++) r = run(d, w, r.t, 1000);
+    const b = P([top('a', 300, 400, 900, { busy: true })], { quiet: [{ x: 300, y: 400, w: 900, h: 456 }] });
+    r = run(d, b, r.t, 25000); ok(d.id !== 'a' && !d.blocked(d.x, d.y, true, 4), 'gives it back: ' + d.id + ' ' + d.x + ' ' + d.mode + ' ' + (d.goal ? d.goal.kind + d.goal.x : ''));
+  }
+  ok(along >= 6, 'mostly walks a little on the edge: ' + along);
+});
+test('desktop: stay means stay, come means come', () => {
+  for (let seed = 1; seed < 6; seed++) {
+    const d = cat({ seed }), w = P([top('a', 300, 400, 900)]); d.pointer(800, 800, 0); let r = run(d, w, 0, 6000);
+    d.keep(true); r = run(d, w, r.t, 3000); const x = d.x, id = d.id;
+    r = run(d, w, r.t, 900000, (q, t) => { if (t % 1600 === 0) q.pointer((t / 7) % 1600, (t / 11) % 850, t); });
+    ok(d.x === x && d.id === id, 'a quarter of an hour in one place');
+    d.pointer(1400, 800, r.t); d.keep(false); d.call(1400, 800, r.t); r = run(d, w, r.t, 20000);
+    ok(Math.abs(d.x - 1400) < 60, 'there he is, also out of his sleep: ' + d.x);
+  }
+});
+test('desktop: a maximized window: he keeps to the foot of the screen, without going up and down', () => {
+  const d = cat(), w = P([], { quiet: [{ x: 0, y: 0, w: 1600, h: 856 }] }); d.pointer(300, 300, 0);
+  let r = run(d, w, 0, 20000), up = 0; ok(d.id === 'under', 'down there: ' + d.id);
+  r = run(d, w, r.t, 600000, (q, t) => { if (t % 4000 === 0) q.pointer((t / 3) % 1600, 300, t); if (q.id === 'panel') up++; });
+  ok(up === 0, 'and never up on the edge: ' + up);
+  d.pointer(d.x, 880, r.t); r = run(d, w, r.t, 200); d.pointer(d.x, 881, r.t); r = run(d, w, r.t, 8000); ok(!d.isOver() || d.phase === 'sleep', 'aside for the pointer in the panel');
+  const e = cat(), v = { bounds: w.bounds, ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }], quiet: [{ x: 0, y: 0, w: 1600, h: 900 }] }; let seen = 0;
+  run(e, v, 0, 60000, (q, t) => { if (t % 800 === 0) q.pointer(t % 1600, 300, t); if (q.visible) seen++; }); ok(!seen, 'no room at all: not there');
+});
+test('desktop: asleep he needs no timer', () => {
+  for (let seed = 1; seed < 9; seed++) { const d = cat({ seed }); d.pointer(700, 700, 0); const r = run(d, P([top('a', 300, 400, 900)]), 0, 900000, null, true); ok(d.phase === 'sleep' && r.v.next === null, 'seed ' + seed); }
+});
+test('desktop: anything at all for a long time', () => {
+  for (let seed = 1; seed < 50; seed++) {
+    let a = seed * 7919; const rnd = () => (a = (a * 48271) % 2147483647) / 2147483647;
+    const d = cat({ seed, scale: 1 + seed % 3, pace: .3 }); let t = 0, wins = [1, 2, 3].map(i => ({ id: 'w' + i, x: rnd() * 1300 | 0, y: 130 + rnd() * 600 | 0 })), busy = 0, w;
+    for (let k = 0; k < 500; k++) {
+      if (rnd() < .05) { const q = wins[rnd() * 3 | 0]; q.x = rnd() * 1300 | 0; q.y = 130 + rnd() * 600 | 0; q.gone = rnd() < .3; }
+      if (rnd() < .05) busy = rnd() * 4 | 0;
+      if (rnd() < .4) d.pointer(rnd() * 1600, rnd() * 900, t);
+      if (rnd() < .02) d.keep(rnd() < .5);
+      if (rnd() < .02) d.call(rnd() * 1600, rnd() * 900, t);
+      const up = wins.filter(q => !q.gone), act = up.find(q => q.id === 'w' + busy);
+      w = P(up.map(q => top(q.id, q.x, q.y, 300, { busy: q === act })), { moves: 1, hidden: rnd() < .01, calm: rnd() < .01, quiet: act ? [{ x: act.x, y: act.y, w: 300, h: 300 }] : [] });
+      const v = d.step(t, w); check(d, v, w, null); ok(v.next === null || v.next >= 0 && v.next < 1e9, 'next: ' + v.next);
+      t += 1 + rnd() * 150 | 0;
+    }
+  }
+});
 console.log(`${n} checks, ${bad} failed`);
 process.exit(bad ? 1 : 0);

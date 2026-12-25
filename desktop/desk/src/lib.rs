@@ -20,6 +20,7 @@ pub use system::dbus;
 
 /// How high he is and how far he needs an edge to reach, in his own pixels. The same numbers as in the engine.
 pub const TALL: i32 = 41;
+pub const WIDE: i32 = 48;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
@@ -44,7 +45,9 @@ pub struct Win { pub id: u64, pub at: Rect, pub active: bool, pub full: bool, pu
 pub struct Seen { pub screens: Vec<Screen>, pub windows: Vec<Win>, pub calm: bool }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Ledge { pub id: String, pub x0: i32, pub x1: i32, pub y: i32, pub ox: i32, pub room: i32, pub refuge: bool, pub tall: i32 }
+pub struct Ledge { pub id: String, pub x0: i32, pub x1: i32, pub y: i32, pub ox: i32, pub room: i32, pub refuge: bool, pub tall: i32,
+    /// The top of a window, how wide the whole window is, and whether somebody works in it.
+    pub wide: i32, pub busy: bool }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World { pub bounds: Rect, pub ledges: Vec<Ledge>, pub quiet: Vec<Rect>, pub home: Option<String>, pub hidden: bool, pub calm: bool }
@@ -77,6 +80,48 @@ pub trait Desk {
 }
 
 const MANY: usize = 60;
+/// How far from the corners of a window its buttons may reach: no tail hangs there.
+const BUTTONS: i32 = 140;
+
+/// The free pieces of a window's upper edge, or why there are none.
+fn top(wins: &[Win], n: usize, s: &Screen, scale: i32) -> Result<Vec<(i32, i32)>, String> {
+    let (q, y, high) = (&wins[n], wins[n].at.y, TALL * scale);
+    if y > s.work.bottom() - 8 * scale { return Err("its top is down at the panel".into()); }
+    if y - high < s.full.y { return Err(format!("no room above it: {} of {high} pixels", (y - s.full.y).max(0))); }
+    let round = 9 * scale.min(2);                                 // round corners carry nobody
+    let mut parts = vec![((q.at.x + round).max(s.full.x), (q.at.right() - round).min(s.full.right()))];
+    let wide = |p: &(i32, i32)| p.1 - p.0 >= WIDE * scale;
+    if !parts.iter().any(wide) { return Err("too narrow".into()); }
+    for over in &wins[n + 1..] {                                  // what lies over this edge takes it away
+        if over.at.y < y && over.at.bottom() > y || over.at.y == y && over.at.h > 0 {
+            parts = parts.into_iter().flat_map(|(a, b)| [(a, b.min(over.at.x)), (a.max(over.at.right()), b)]).filter(|(a, b)| b > a).collect();
+        }
+    }
+    parts.retain(wide);
+    if parts.is_empty() { return Err("other windows cover its top".into()); }
+    Ok(parts)
+}
+
+/// For `look`: what he thinks of each window, from the highest to the lowest. Places and sizes only.
+pub fn judge(seen: &Seen, scale: i32) -> Vec<String> {
+    let wins = &seen.windows[seen.windows.len().saturating_sub(MANY)..];
+    let active = wins.iter().position(|q| q.active);
+    (0..wins.len()).rev().map(|n| {
+        let q = &wins[n];
+        let on: Vec<&Screen> = seen.screens.iter().filter(|s| q.at.meets(&s.full)).collect();
+        let say = if q.full { "full screen: he keeps away from that screen".into() } else if on.is_empty() { "outside of every screen".into() } else {
+            let tops: Vec<_> = on.iter().map(|s| top(wins, n, s, scale)).collect();
+            let free: Vec<(i32, i32)> = tops.iter().flatten().flatten().copied().collect();
+            // He never covers the inside of the window somebody works in.
+            let inside = active.filter(|a| *a != n).map(|a| wins[a].at).is_some_and(|a| q.at.y > a.y && q.at.y - TALL * scale < a.bottom()
+                && free.iter().all(|(x0, x1)| *x0 + 3 * scale >= a.x - 24 * scale && *x1 - 3 * scale <= a.right() + 24 * scale));
+            if free.is_empty() { format!("no: {}", tops.into_iter().find_map(|t| t.err()).unwrap_or_default()) }
+            else if inside { "no: he would stand in the window you work in".into() }
+            else { format!("yes{}: {}", if q.active { ", for a shorter visit, because you work in it" } else { "" }, free.iter().map(|(a, b)| format!("from {a} to {b}")).collect::<Vec<_>>().join(", ")) }
+        };
+        format!("{} x {} at {}, {}{}: {say}", q.at.w, q.at.h, q.at.x, q.at.y, if q.active { ", active" } else { "" })
+    }).collect()
+}
 
 /// From screens and windows to edges he can stand on. given: the place Studio told us, if it did.
 pub fn arrange(seen: &Seen, scale: i32, given: Option<Rect>) -> World {
@@ -95,7 +140,7 @@ pub fn arrange(seen: &Seen, scale: i32, given: Option<Rect>) -> World {
 
     for (i, s) in &free {
         let panel = s.full.bottom() - s.work.bottom();
-        let on = |id: String, y, room, refuge, tall| Ledge { id, x0: s.full.x, x1: s.full.right(), y, ox: s.full.x, room, refuge, tall };
+        let on = |id: String, y, room, refuge, tall| Ledge { id, x0: s.full.x, x1: s.full.right(), y, ox: s.full.x, room, refuge, tall, wide: 0, busy: false };
         if panel > 0 && panel < s.full.h / 3 {
             w.ledges.push(on(format!("panel{i}"), s.work.bottom(), panel, false, i32::MAX));
             w.ledges.push(on(format!("under{i}"), s.full.bottom(), 0, true, panel));
@@ -104,18 +149,10 @@ pub fn arrange(seen: &Seen, scale: i32, given: Option<Rect>) -> World {
         }
     }
     for (n, q) in wins.iter().enumerate() {
-        let y = q.at.y;
-        let round = 9 * scale.min(2);                             // round corners carry nobody
         for (_, s) in &free {
-            if y - high < s.full.y || y > s.work.bottom() - 8 * scale || !q.at.meets(&s.full) { continue; }
-            let mut parts = vec![((q.at.x + round).max(s.full.x), (q.at.right() - round).min(s.full.right()))];
-            for over in &wins[n + 1..] {                          // what lies over this edge takes it away
-                if over.at.y < y && over.at.bottom() > y || over.at.y == y && over.at.h > 0 {
-                    parts = parts.into_iter().flat_map(|(a, b)| [(a, b.min(over.at.x)), (a.max(over.at.right()), b)]).filter(|(a, b)| b > a).collect();
-                }
-            }
-            for (a, b) in parts {
-                w.ledges.push(Ledge { id: format!("w{}", q.id), x0: a, x1: b, y, ox: q.at.x, room: q.at.h.min(s.full.bottom() - y), refuge: false, tall: i32::MAX });
+            if !q.at.meets(&s.full) { continue; }
+            for (a, b) in top(wins, n, s, scale).unwrap_or_default() {
+                w.ledges.push(Ledge { id: format!("w{}", q.id), x0: a, x1: b, y: q.at.y, ox: q.at.x, room: q.at.h.min(s.full.bottom() - q.at.y), refuge: false, tall: i32::MAX, wide: q.at.w, busy: q.active });
             }
         }
         // The window somebody works in. We cannot see where the text is, so he keeps off all of it once the pointer rests.
@@ -129,7 +166,7 @@ pub fn arrange(seen: &Seen, scale: i32, given: Option<Rect>) -> World {
             else if wins.is_empty() {
                 if let Some((_, s)) = free.iter().find(|(_, s)| r.meets(&s.full)) {
                     if r.y - high >= s.full.y && r.y < s.work.bottom() {
-                        w.ledges.push(Ledge { id: "studio".into(), x0: r.x.max(s.full.x), x1: r.right().min(s.full.right()), y: r.y, ox: r.x, room: r.h, refuge: false, tall: i32::MAX });
+                        w.ledges.push(Ledge { id: "studio".into(), x0: r.x.max(s.full.x), x1: r.right().min(s.full.right()), y: r.y, ox: r.x, room: r.h, refuge: false, tall: i32::MAX, wide: r.w, busy: false });
                         w.home = Some("studio".into());
                     }
                 }
@@ -147,7 +184,8 @@ impl World {
         let b = self.bounds;
         let _ = write!(s, r#"{{"bounds":{{"x":{},"y":{},"w":{},"h":{}}},"hidden":{},"calm":{},"ledges":["#, b.x, b.y, b.w, b.h, self.hidden, self.calm);
         for (i, l) in self.ledges.iter().enumerate() {
-            let _ = write!(s, r#"{}{{"id":"{}","x0":{},"x1":{},"y":{},"ox":{},"room":{},"refuge":{},"tall":{}}}"#, if i > 0 { "," } else { "" }, l.id, l.x0, l.x1, l.y, l.ox, l.room, l.refuge, l.tall);
+            let _ = write!(s, r#"{}{{"id":"{}","x0":{},"x1":{},"y":{},"ox":{},"room":{},"refuge":{},"tall":{}{}}}"#, if i > 0 { "," } else { "" }, l.id, l.x0, l.x1, l.y, l.ox, l.room, l.refuge, l.tall,
+                if l.wide > 0 { format!(r#","perch":true,"busy":{},"wide":{},"ends":{BUTTONS}"#, l.busy, l.wide) } else { String::new() });
         }
         s.push_str(r#"],"quiet":["#);
         for (i, q) in self.quiet.iter().enumerate() {
