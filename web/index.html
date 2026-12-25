@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #0e0c0f; --card: #1a171c; --line: #342e37; --text: #f3edee; --dim: #b9aeb6; --red: #ee3b3b; --teal: #4df5e4; }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; min-height: 100vh; }
+  main { max-width: 1080px; margin: 0 auto; padding: 0 28px 150px; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+  header div { max-width: 1080px; margin: 0 auto; padding: 12px 28px; display: flex; gap: 20px; align-items: center; }
+  header b { font-size: 18px; margin-right: auto; }
+  h1 { font-size: clamp(32px, 5vw, 50px); line-height: 1.1; letter-spacing: -.02em; margin: 76px 0 12px; }
+  h2 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0; color: var(--dim); max-width: 60ch; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin: 128px 0 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+  .card:nth-child(2) { margin-top: 74px; }
+  .card:nth-child(3) { margin-top: 26px; }
+  .row { display: grid; grid-template-columns: 1fr 1.25fr; gap: 26px; margin-top: 118px; align-items: start; }
+  button, input, select { font: inherit; color: var(--text); background: #262129; border: 1px solid #4a424e; border-radius: 6px; padding: 9px 16px; }
+  button { cursor: pointer; }
+  button.main { background: var(--red); border-color: var(--red); color: #190406; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  input[type=text] { width: 100%; margin-top: 14px; }
+  .studio { padding: 0; overflow: hidden; }
+  .bar { background: #262129; border-bottom: 1px solid var(--line); padding: 9px 18px; font-weight: 600; }
+  .in { padding: 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .lamp { width: 10px; height: 10px; border-radius: 50%; background: #4a424e; }
+  .lamp.on { background: var(--teal); }
+  label.switch { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--red); }
+  select { padding: 5px 8px; }
+  @media (max-width: 760px) { .cards, .row { grid-template-columns: 1fr; gap: 100px; } .card:nth-child(n) { margin-top: 0; } h1 { margin-top: 48px; } }
+</style>
+</head>
+<body>
+<header data-dot-cover><div>
+  <b>Phylax</b>
+  <label>Size <select id="size"><option>1</option><option>2</option><option>3</option></select></label>
+  <label class="switch"><input type="checkbox" id="on"> <span class="name">Dot</span></label>
+</div></header>
+<main>
+  <h1>This is <span class="name">Dot</span>.</h1>
+  <p>He comes after your pointer, sits down beside it, and falls asleep when nothing happens. Tap somewhere if you are on a phone.</p>
+  <div class="cards">
+    <section class="card" data-dot-edge><h2>He walks on edges</h2><p>The tops of these cards carry him. So does the lower edge of the window.</p></section>
+    <section class="card" data-dot-edge><h2>He likes a scratch</h2><p>Rest the pointer on him for a moment, then click.</p></section>
+    <section class="card" data-dot-edge><h2>He stays out of the way</h2><p>Links and buttons under him still work, and he leaves the field you type in.</p></section>
+  </div>
+  <div class="row">
+    <section class="card" data-dot-edge><h2>Write something</h2><p>He will not sit on it.</p><input type="text" aria-label="Write something" placeholder="Type here"></section>
+    <section class="card studio" data-dot-edge data-dot-home>
+      <div class="bar">RPC Studio (a stand-in)</div>
+      <div class="in"><button class="main" id="plug">Connect a device</button><span class="lamp" id="lamp"></span><span id="state">Nothing connected</span></div>
+    </section>
+  </div>
+</main>
+<script src="../art/dot-art.js"></script>
+<script src="../engine/dot.js"></script>
+<script src="dot-web.js"></script>
+<script>
+  var q = new URLSearchParams(location.search), $ = function (i) { return document.getElementById(i); }, clock = 0;
+  var dot = DotWeb.start(q.has('film') ? { name: 'Dot', scale: 2, seed: +q.get('seed') || 5, pace: +q.get('pace') || 1, manual: true, now: function () { return window.filmTime || 0; } } : { name: 'Dot', scale: 2 });
+  document.querySelectorAll('.name').forEach(function (e) { e.textContent = dot.name; });
+  $('on').checked = dot.on; $('on').onchange = function () { dot.set(this.checked); };
+  $('size').value = dot.scale; $('size').onchange = function () { dot.size(+this.value); };
+  var plugged = false;
+  $('plug').onclick = function () {
+    plugged = !plugged; dot.device({ on: plugged, kind: 'd2', signal: 90 });
+    $('lamp').className = plugged ? 'lamp on' : 'lamp';
+    $('state').textContent = plugged ? 'Device connected' : 'Nothing connected'; this.textContent = plugged ? 'Disconnect it' : 'Connect a device';
+  };
+</script>
+</body>
+</html>

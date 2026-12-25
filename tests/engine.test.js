@@ -1,0 +1,158 @@
+// Dot's engine by itself, with fixed seeds: node tests/engine.test.js
+const E = require('../engine/dot.js'), ART = require('../art/dot-art.js');
+let bad = 0, n = 0;
+function ok(v, what) { n++; if (!v) { bad++; console.log('FAILED: ' + what); } }
+function test(name, f) { const b = bad; f(); console.log((b === bad ? 'ok   ' : 'BAD  ') + name); }
+const W = (o) => Object.assign({ bounds: { x: 0, y: 0, w: 1600, h: 900 }, ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }, { id: 'card', x0: 500, x1: 900, y: 600, room: 200 }, { id: 'high', x0: 1000, x1: 1300, y: 330, room: 200 }], quiet: [] }, o);
+// Runs him from t for ms, at 60 steps a second or at the times he asks for, and checks what must always be true.
+function run(d, w, t, ms, each, lazy) {
+  const end = t + ms; let last = null, calls = 0;
+  while (t < end) {
+    const world = typeof w === 'function' ? w(t) : w;
+    if (each) each(d, t);
+    const v = d.step(t, world); calls++;
+    check(d, v, world, last);
+    last = Object.assign({ t }, v);
+    if (lazy) { if (v.next === null) break; t += Math.max(1, v.next); } else t += 16;
+  }
+  return { t: Math.min(t, end), v: last, calls };
+}
+function check(d, v, w, last) {
+  if (!v.visible) return;
+  ok(ART.frames[v.frame], 'picture ' + v.frame);
+  ok(v.x === Math.round(v.x) && v.y === Math.round(v.y), 'whole pixels');
+  if (v.mode === 'rest' || v.mode === 'walk' || v.mode === 'wait') {
+    const f = ART.frames[v.frame];
+    ok(w.ledges.concat([{ x0: w.bounds.x, x1: w.bounds.x + w.bounds.w, y: w.bounds.y + w.bounds.h }]).some(l => l.y === v.y && v.x - f.foot * d.s >= l.x0 - 1 && v.x + f.foot * d.s <= l.x1 + 1), `feet on an edge: ${v.mode} ${v.frame} ${v.x},${v.y}`);
+    if (last && last.mode === v.mode && last.y === v.y && !w.moves) {
+      const dx = Math.abs(v.x - last.x);
+      ok(dx === 0 || (dx === ART.stride * d.s && last.frame !== v.frame), `a step is ${ART.stride} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
+    }
+  }
+}
+const make = (o) => new E.Dot(Object.assign({ art: ART, scale: 2, seed: 3 }, o));
+
+test('comes after the pointer and stops beside it', () => {
+  for (const seed of [1, 2, 3, 4, 5]) for (const scale of [1, 2, 3]) {
+    const d = make({ seed, scale, own: false }), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }] });
+    let r = run(d, w, 0, 1500);
+    d.pointer(1500, 880, r.t); d.pointer(200, 880, r.t + 40);
+    r = run(d, w, r.t + 41, 14000);
+    ok(Math.abs(Math.abs(d.x - 200) - 32 * scale) <= 5 * scale, `beside the pointer, not on it: ${d.x} scale ${scale}`);
+    ok(d.mode === 'rest', 'rests there');
+  }
+});
+test('slows down before he arrives', () => {
+  const d = make(), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }] });
+  let r = run(d, w, 0, 1500); d.pointer(100, 880, r.t); d.pointer(1500, 880, r.t + 30);
+  const speed = []; let px = null, pt = 0;
+  run(d, w, r.t + 31, 12000, (q, t) => { if (px !== null && q.x !== px && (q.mode === 'walk')) { speed.push(t - pt); pt = t; } if (px !== q.x) pt = t; px = q.x; });
+  ok(speed.length > 8 && speed[speed.length - 1] > 1.8 * Math.min(...speed), 'the last steps are the slow ones: ' + speed.slice(-4) + ' / ' + Math.min(...speed));
+});
+test('sits, yawns, settles, sleeps, and then needs no timer', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const d = make({ seed, own: false }), seen = {};
+    const r = run(d, W(), 0, 300000, q => { seen[q.anim ? q.anim.name : q.phase] = 1; }, true);
+    ok(d.phase === 'sleep' && r.v.next === null, 'asleep without a timer, seed ' + seed);
+    ok(seen.sit && seen.yawn && (seen.loaf || seen.lie) && seen.doze && seen.breath, 'all moods seen: ' + Object.keys(seen));
+    ok(r.calls < 420, 'few calls on the way: ' + r.calls);
+  }
+});
+test('washes', () => {
+  let c = 0;
+  for (let seed = 1; seed < 21; seed++) { const d = make({ seed, own: false }); let w = 0; run(d, W(), 0, 30000, q => { if (q.frame === 'wipe1') w = 1; }); c += w; }
+  ok(c >= 10, 'most of the time: ' + c + ' of 20');
+});
+test('sleeps through small moves, wakes for far or fast ones', () => {
+  const asleep = () => { const d = make({ own: false }); d.pointer(800, 100, 0); const r = run(d, W(), 0, 300000, null, true); return [d, r.t]; };
+  let [d, t] = asleep(); d.pointer(860, 100, t + 100000); run(d, W(), t + 100000, 3000); ok(d.phase === 'sleep', 'a small move');
+  [d, t] = asleep(); d.pointer(1500, 200, t + 100000); run(d, W(), t + 100000, 1500); ok(d.phase !== 'sleep' || d.mode !== 'rest', 'a far move');
+  [d, t] = asleep(); d.pointer(805, 100, t + 99990); d.pointer(1000, 100, t + 100000); run(d, W(), t + 100000, 1500); ok(d.phase !== 'sleep' || d.mode !== 'rest', 'a fast move');
+});
+test('goes up to an edge near the pointer and lies there with his tail over it', () => {
+  let lay = 0;
+  for (let seed = 1; seed < 9; seed++) {
+    const d = make({ seed, own: false }); let r = run(d, W(), 0, 1500);
+    d.pointer(1150, 200, r.t); r = run(d, W(), r.t, 9000);
+    ok(d.id === 'high', 'on the high edge, seed ' + seed + ' ' + d.id);
+    run(d, W(), r.t, 40000, q => { if (q.phase === 'lie') lay = 1; });
+  }
+  ok(lay, 'lies on it');
+});
+test('rides along when his edge moves, drops softly when it goes', () => {
+  const d = make({ own: false }); let r = run(d, W(), 0, 1500);
+  d.pointer(1150, 200, r.t); r = run(d, W(), r.t, 9000); ok(d.id === 'high', 'up there');
+  const x = d.x, w2 = W({ moves: 1, ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }, { id: 'high', x0: 940, x1: 1240, y: 400, room: 200 }] });
+  d.step(r.t + 5, w2); ok(d.x === x - 60 && d.y === 400, 'moved with it');
+  const w3 = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }] }); let max = 0, y = d.y;
+  r = run(d, w3, r.t + 21, 5000, q => { max = Math.max(max, q.y - y); y = q.y; });
+  ok(d.y === 900 && d.mode !== 'fall', 'down on the floor'); ok(max <= 16, 'softly: ' + max + ' pixels a step at most');
+});
+test('keeps off the text field, and leaves when typing starts under him', () => {
+  for (let seed = 1; seed < 12; seed++) {
+    const d = make({ seed }), q = { x: 600, y: 840, w: 300, h: 60, hard: true };
+    d.pointer(750, 890, 0); let r = run(d, W(), 0, 6000);
+    r = run(d, W({ quiet: [q] }), r.t, 4000);
+    ok(!d.blocked(d.x, d.y, false), 'gone after four seconds, seed ' + seed);
+    for (let k = 0; k < 20; k++) { d.pointer(650 + 11 * k, 700 + (k % 2) * 190, r.t); r = run(d, W({ quiet: [q] }), r.t, 700, m => { if (m.mode === 'rest' && !m.goal) ok(!m.blocked(m.x, m.y, false), 'never rests on it'); }); }
+  }
+});
+test('a window that fills the screen: he curls up on the panel, or goes', () => {
+  const w = W({ ledges: [{ id: 'panel', x0: 0, x1: 1600, y: 856, room: 44 }, { id: 'in', x0: 0, x1: 1600, y: 900, refuge: true, tall: 44 }], quiet: [{ x: 0, y: 0, w: 1600, h: 856 }] });
+  const d = make(); d.pointer(700, 300, 0); let r = run(d, w, 0, 12000);
+  ok(d.id === 'in' && d.phase === 'sleep', 'on the panel: ' + d.id + ' ' + d.phase);
+  const v = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }], quiet: [{ x: 0, y: 0, w: 1600, h: 900 }] });
+  const e = make(); e.pointer(700, 300, 0); r = run(e, v, 0, 12000); ok(!r.v.visible && r.v.next === null, 'away');
+  e.pointer(900, 500, r.t + 50000); r = run(e, v, r.t + 50000, 1000); ok(r.v.visible, 'and back when the pointer moves');
+});
+test('full screen, battery saver, less motion', () => {
+  const d = make(); let r = run(d, W(), 0, 3000);
+  let v = d.step(r.t, W({ hidden: true })); ok(!v.visible && v.next === null, 'hidden at once');
+  r = run(d, W(), r.t + 1000, 3000); ok(r.v.visible, 'back again');
+  const c = make(), w = W({ calm: true }); v = c.step(0, w); ok(v.visible && v.frame === 'sleep0' && v.next === null, 'asleep from the first moment');
+  const x = c.x; for (let t = 0; t < 60000; t += 500) { c.pointer(t % 1600, 400, t); v = c.step(t, w); ok(v.frame === 'sleep0' && c.x === x && v.next === null, 'and stays so'); }
+  c.device({ on: true }, 60001); v = c.step(60001, w); ok(v.light === 4 && v.frame === 'sleep0', 'a device only lights the light');
+});
+test('petting: only at rest, only after a moment', () => {
+  const d = make({ own: false }); let r = run(d, W(), 0, 4000);
+  d.pointer(d.x, d.y - 30, r.t); let v = d.step(r.t, W()); ok(!v.pettable, 'not the first instant');
+  v = d.step(r.t + 260, W()); ok(v.pettable, 'then yes'); d.pet(); v = d.step(r.t + 270, W()); ok(/happy/.test(v.frame), 'happy: ' + v.frame);
+  d.pointer(d.x + 300, 300, r.t + 300); v = d.step(r.t + 310, W()); ok(!v.pettable, 'not any more');
+});
+test('a device connects: charge up, run to the window, hop on; gone: the light fades', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const d = make({ seed }); let r = run(d, W({ home: 'high' }), 0, 2000), seen = {};
+    d.device({ on: true, kind: 'd2', signal: 90 }, r.t);
+    r = run(d, W({ home: 'high' }), r.t, 12000, q => { seen[q.frame] = 1; });
+    ok(seen.charge0 && seen.charge5, 'charged up'); ok(d.id === 'high' && r.v.light === 4, 'on the window, lit ' + d.id + r.v.light);
+    d.device({ on: false }, r.t); r = run(d, W(), r.t, 1500); ok(r.v.light === 1, 'faded');
+    const e = make({ seed }); r = run(e, W(), 0, 2000); const id = e.id; e.device({ on: true }, r.t); r = run(e, W(), r.t, 4000); ok(e.id === id && r.v.light === 4, 'no window known: stays');
+  }
+});
+test('same seed, same cat', () => {
+  const go = () => { const d = make({ seed: 42 }), out = []; let r = { t: 0 }; for (let k = 0; k < 30; k++) { d.pointer((k * 487) % 1600, (k * 311) % 900, r.t); r = run(d, W(), r.t, 1700, q => out.push(q.x, q.y, q.frame)); } return out.join(); };
+  ok(go() === go(), 'twice the same');
+});
+test('anything at all for a long time', () => {
+  let worst = 0;
+  for (let seed = 1; seed < 60; seed++) {
+    let a = seed * 7919; const rnd = () => (a = (a * 48271) % 2147483647) / 2147483647;
+    const d = make({ seed, scale: 1 + seed % 3, pace: .3 });
+    const wins = [1, 2, 3, 4].map(i => ({ id: 'w' + i, x0: rnd() * 1300 | 0, y: 100 + rnd() * 700 | 0 }));
+    let t = 0, w = null;
+    for (let k = 0; k < 400; k++) {
+      if (rnd() < .1) { const q = wins[rnd() * 4 | 0]; q.x0 = rnd() * 1300 | 0; q.y = rnd() * 950 | 0; q.gone = rnd() < .3; }
+      if (rnd() < .3) d.pointer(rnd() * 1700 - 50, rnd() * 1000 - 50, t);
+      if (rnd() < .03) d.device({ on: rnd() < .5, signal: rnd() * 140 - 20 }, t);
+      if (rnd() < .05) d.pet();
+      w = W({ moves: 1, hidden: rnd() < .02, calm: rnd() < .02, home: 'w1', ledges: wins.filter(q => !q.gone).map(q => ({ id: q.id, x0: q.x0, x1: q.x0 + 300, y: q.y, room: 200 })).concat(rnd() < .02 ? [] : [{ id: 'floor', x0: 0, x1: 1600, y: 900 }]),
+        quiet: rnd() < .2 ? [{ x: rnd() * 1500, y: rnd() * 850, w: 300, h: 60, hard: rnd() < .5 }] : [] });
+      const now = process.hrtime.bigint(); const v = d.step(t, w); worst = Math.max(worst, Number(process.hrtime.bigint() - now) / 1e6);
+      check(d, v, w, null); ok(v.next === null || (v.next >= 0 && v.next < 1e9), 'next: ' + v.next);
+      t += 1 + rnd() * 120 | 0;
+    }
+  }
+  ok(worst < 60, 'never takes long: ' + worst.toFixed(1) + ' ms');
+});
+console.log(`${n} checks, ${bad} failed`);
+process.exit(bad ? 1 : 0);
