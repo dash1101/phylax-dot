@@ -1,0 +1,15 @@
+[package]
+name = "phylax-dot"
+version = "0.1.0"
+description = "Dot, a small cat who lives on your desktop"
+edition = "2021"
+publish = false
+
+[dependencies]
+desk = { path = "../desk" }
+# A small JavaScript engine (QuickJS, about 1 MB), so that the web page and the desktop share one brain: engine/dot.js.
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.14", features = ["shape", "xtest", "composite"] }
+libc = "0.2"

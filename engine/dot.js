@@ -78,6 +78,7 @@ var DotEngine = (function () {
     this.grid = o.grid || 1;                           // one pixel of the screen, in the units of the places
     this.pace = o.pace || 1;                           // below 1 his moods change sooner (the demo)
     this.own = o.own !== false;                        // may he walk off on his own
+    this.alone = !!o.alone;                            // nobody tells him where the pointer is: he wakes by himself now and then
     this.rnd = random(o.seed === undefined ? 1 : o.seed);
     this.mode = 'new';                                 // rest walk turn wait leap fall away
     this.phase = 'sit';                                // while he rests: sit loaf lie sleep
@@ -272,7 +273,7 @@ var DotEngine = (function () {
     this.act = now + this.span(1400, 3200);
     this.change = this.phase === 'sleep' ? 1e18 : now + (this.phase === 'sit' ? this.span(13000, 21000) : this.span(14000, 26000));
     if (this.phase === 'sit') this.washed = false;
-    this.breaths = 0; this.show();
+    this.breaths = 0; this.nap = false; this.show();
   };
   D.go = function (goal, now) {
     if (this.scene) return;
@@ -380,7 +381,10 @@ var DotEngine = (function () {
     }
     if (now < this.act) return;
     if (this.phase === 'sleep') {
-      if (this.breaths < 6) { this.breaths++; this.play('breath', now); if (this.anim) this.after = function (t) { this.act = t + 300; }; } else this.act = 1e18;
+      if (this.breaths < 6) { this.breaths++; this.play('breath', now); if (this.anim) this.after = function (t) { this.act = t + 300; }; }
+      else if (this.alone && this.act < 1e17 && !this.nap) { this.nap = true; this.act = now + this.span(180000, 480000); }
+      else if (this.nap) { this.nap = false; this.play('wake', now, function (t) { this.rest(t); }); }
+      else this.act = 1e18;
       return;
     }
     if (this.own && !this.on && now > this.moved + 6000 * this.pace && !(l && l.refuge) && this.rnd() < .13) {
@@ -515,7 +519,7 @@ var DotEngine = (function () {
       if (this.goal && this.goal.kind === 'follow' && this.p) {
         g = this.near(this.p);
         if (g && (g.id !== this.goal.id || Math.abs(g.x - this.goal.x) > 6 * s)) { g.kind = 'follow'; g.run = this.goal.run || Math.abs(g.x - this.x) > 150 * s; this.goal = g; }
-      } else if (this.goal && this.goal.kind === 'own' && this.p && this.seen && far(this.p, this.seen) > 120 * s) {
+      } else if (this.goal && this.goal.kind === 'own' && this.p && (!this.seen || far(this.p, this.seen) > 120 * s)) {
         g = this.near(this.p); if (g) { g.kind = 'follow'; g.run = this.fast; this.goal = g; }
       }
       this.walk(Math.max(this.until, now - 60));

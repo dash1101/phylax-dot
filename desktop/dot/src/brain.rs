@@ -1,0 +1,129 @@
+//! engine/dot.js in a small box: no files, no network, no clock of its own, limited memory and time.
+use rquickjs::{CatchResultExt, Context, Function, Runtime};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const GLUE: &str = r#"
+var dot;
+function begin(scale, seed, alone) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone }); }
+var world = null;
+function see(json) { world = JSON.parse(json); }
+function point(x, y, now) { dot.pointer(x, y, now); }
+function pet(now) { dot.pet(now); }
+function device(on, signal, now) { dot.device({ on: on, signal: signal }, now); }
+function step(now) {
+  var v = dot.step(now, world), a = DOT_ART.frames[v.frame];
+  return [v.frame, v.x - a.ax * dot.s, v.y - a.ay * dot.s, v.visible && !v.veiled ? 1 : 0, v.pettable ? 1 : 0, v.light, v.next === null ? -1 : Math.ceil(v.next), v.phase === "sleep" && v.mode === "rest" || v.mode === "away" ? 0 : 1, v.state].join(" ");
+}
+function picture(name, light) {
+  var p = DotEngine.colors(DOT_ART, light), out = [];
+  for (var k in p) out.push(k + p[k].slice(1));
+  return out.join(" ") + "\n" + DotEngine.pixels(DOT_ART, name).join("\n");
+}
+"#;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct View { pub frame: String, pub x: i32, pub y: i32, pub visible: bool, pub pet: bool, pub light: u8, pub next: Option<Duration>, pub awake: bool, pub state: String }
+pub struct Image { pub w: i32, pub h: i32, pub px: Vec<u32> }
+
+pub struct Brain { ctx: Context, _rt: Runtime, t0: Instant, until: Arc<AtomicU64>, pictures: HashMap<(String, u8), Image>, scale: i32 }
+
+type R<T> = Result<T, String>;
+
+impl Brain {
+    pub fn new(scale: i32, seed: u32, alone: bool) -> R<Brain> {
+        let rt = Runtime::new().map_err(|e| e.to_string())?;
+        rt.set_memory_limit(24 << 20);
+        rt.set_max_stack_size(256 << 10);
+        let (t0, until) = (Instant::now(), Arc::new(AtomicU64::new(u64::MAX)));
+        let u = until.clone();
+        rt.set_interrupt_handler(Some(Box::new(move || t0.elapsed().as_millis() as u64 > u.load(Ordering::Relaxed))));
+        let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
+        let b = Brain { ctx, _rt: rt, t0, until, pictures: HashMap::new(), scale };
+        b.ctx.with(|c| -> R<()> {
+            for src in [include_str!("../../../art/dot-art.js"), include_str!("../../../engine/dot.js"), GLUE] {
+                c.eval::<(), _>(src).catch(&c).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })?;
+        b.call::<_, ()>("begin", (scale, seed, alone))?;
+        Ok(b)
+    }
+    fn call<A, T>(&self, name: &str, args: A) -> R<T> where A: for<'js> rquickjs::function::IntoArgs<'js>, T: for<'js> rquickjs::FromJs<'js> {
+        self.until.store(self.t0.elapsed().as_millis() as u64 + 1000, Ordering::Relaxed);
+        self.ctx.with(|c| {
+            let f: Function = c.globals().get(name).map_err(|e| e.to_string())?;
+            f.call(args).catch(&c).map_err(|e| e.to_string())
+        })
+    }
+    pub fn see(&self, world: &str) -> R<()> { self.call("see", (world,)) }
+    pub fn point(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("point", (x, y, now)) }
+    pub fn pet(&self, now: f64) -> R<()> { self.call("pet", (now,)) }
+    pub fn device(&self, on: bool, signal: Option<u8>, now: f64) -> R<()> { self.call("device", (on, signal.unwrap_or(100) as i32, now)) }
+    pub fn step(&self, now: f64) -> R<View> {
+        let s: String = self.call("step", (now,))?;
+        let w: Vec<&str> = s.split(' ').collect();
+        let n = |i: usize| w.get(i).and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("odd answer: {s}"));
+        Ok(View { frame: w[0].into(), x: n(1)?.round() as i32, y: n(2)?.round() as i32, visible: n(3)? > 0.0, pet: n(4)? > 0.0, light: n(5)? as u8,
+            next: Some(n(6)?).filter(|v| *v >= 0.0).map(|v| Duration::from_millis(v as u64)), awake: n(7)? > 0.0, state: w.get(8).unwrap_or(&"").to_string() })
+    }
+    /// One picture, scale times as large, every pixel solid or clear.
+    pub fn picture(&mut self, frame: &str, light: u8) -> R<&Image> {
+        let key = (frame.to_string(), light);
+        if !self.pictures.contains_key(&key) {
+            let t: String = self.call("picture", (frame, light as i32))?;
+            let (colors, rows) = t.split_once('\n').ok_or("no picture")?;
+            let pal: HashMap<u8, u32> = colors.split(' ').filter_map(|c| Some((c.bytes().next()?, 0xff00_0000 | u32::from_str_radix(c.get(1..)?, 16).ok()?))).collect();
+            let (k, rows) = (self.scale as usize, rows.lines().map(str::as_bytes).collect::<Vec<_>>());
+            let w = rows[0].len();
+            let mut px = Vec::with_capacity(w * rows.len() * k * k);
+            for r in &rows { for _ in 0..k { for c in *r { let v = pal.get(c).copied().unwrap_or(0); px.extend(std::iter::repeat_n(v, k)); } } }
+            if self.pictures.len() > 60 { self.pictures.clear(); }
+            self.pictures.insert(key.clone(), Image { w: (w * k) as i32, h: (rows.len() * k) as i32, px });
+        }
+        Ok(&self.pictures[&key])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use desk::{arrange, Rect, Screen, Seen, Win};
+    fn seen() -> Seen {
+        Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows: vec![Win { id: 9, at: Rect::new(500, 400, 900, 500), studio: true, ..Default::default() }], calm: false }
+    }
+    /// Runs him through the same engine as the web page, with edges made from windows.
+    fn run(b: &mut Brain, t: &mut f64, ms: f64) -> View {
+        let end = *t + ms;
+        loop {
+            let v = b.step(*t).unwrap();
+            if v.visible { let p = b.picture(&v.frame, v.light).unwrap(); assert_eq!(p.px.len() as i32, p.w * p.h); }
+            match v.next { Some(n) if *t < end => *t += n.as_millis().max(1) as f64, _ => return v }
+        }
+    }
+    #[test]
+    fn follows_goes_to_studio_and_sleeps() {
+        let mut b = Brain::new(2, 5, false).unwrap();
+        b.see(&arrange(&seen(), 2, None).json()).unwrap();
+        let mut t = 0.0;
+        run(&mut b, &mut t, 1500.0);
+        b.point(1700, 1000, t).unwrap();
+        let v = run(&mut b, &mut t, 6500.0);
+        assert!((1560..1760).contains(&v.x), "came along the panel: {v:?}");
+        b.device(true, Some(90), t).unwrap();
+        let v = run(&mut b, &mut t, 12000.0);
+        let h = b.picture(&v.frame, v.light).unwrap().h;
+        assert_eq!((v.y + h, v.light), (400, 4), "on Studio's window, lit: {v:?}");
+        b.device(false, None, t).unwrap();
+        let v = run(&mut b, &mut t, 400000.0);
+        assert!(!v.awake && v.next.is_none(), "asleep without a timer: {v:?}");
+    }
+    #[test]
+    fn a_loop_without_end_is_stopped() {
+        let b = Brain::new(1, 1, false).unwrap();
+        b.ctx.with(|c| c.eval::<(), _>("function stuck() { for (;;) {} }").unwrap());
+        assert!(b.call::<_, ()>("stuck", ()).is_err());
+    }
+}

@@ -58,6 +58,11 @@ test('sits, yawns, settles, sleeps, and then needs no timer', () => {
     ok(r.calls < 420, 'few calls on the way: ' + r.calls);
   }
 });
+test('where nobody knows the pointer he wakes up by himself', () => {
+  const d = make({ alone: true }); let slept = 0, up = 0;
+  const r = run(d, W(), 0, 3600000, q => { if (q.phase === 'sleep') slept = 1; else if (slept) up = 1; }, true);
+  ok(slept && up, 'slept and got up'); ok(r.calls < 6000, 'and still costs little: ' + r.calls + ' calls in an hour');
+});
 test('washes', () => {
   let c = 0;
   for (let seed = 1; seed < 21; seed++) { const d = make({ seed, own: false }); let w = 0; run(d, W(), 0, 30000, q => { if (q.frame === 'w_over2') w = 1; }); c += w; }

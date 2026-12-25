@@ -177,12 +177,18 @@ with open(os.path.join(HERE, 'art', 'dot-art.js'), 'w') as f:
         f.write('%s:%s,\n' % (json.dumps(k), json.dumps(v, separators=(',', ':'))))
     f.write('"frames":{\n' + ',\n'.join('%s:%s' % (json.dumps(k), json.dumps(v, separators=(',', ':'))) for k, v in frames.items()))
     f.write('\n}};\nif (typeof module !== "undefined") module.exports = DOT_ART;\n')
+from PIL import Image                                                # noqa: E402
+icon = cat.sit().image(3, kit.palette())                             # the program's icon
+icon = icon.crop(icon.getbbox())
+im = Image.new('RGBA', (128, 128))
+im.paste(icon, ((128 - icon.width) // 2, (128 - icon.height) // 2))
+im.save(os.path.join(HERE, 'art', 'icon.png'))
 print('%d pictures' % len(frames))
 if missing:
     print('not drawn yet: ' + ', '.join(missing))
 
 if '--sheet' in sys.argv:                                            # all of them on an edge, to look at
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
     pal, cw, ch, k, cols = kit.palette(), 74, 62, 2, 11
     im = Image.new('RGB', (cols * cw * k, -(-len(frames) // cols) * ch * k), (31, 17, 18))
     d = ImageDraw.Draw(im)

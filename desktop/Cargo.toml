@@ -1,5 +1,5 @@
 [workspace]
-members = ["desk"]
+members = ["desk", "dot"]
 resolver = "2"
 
 [profile.release]

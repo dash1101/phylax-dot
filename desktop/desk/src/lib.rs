@@ -17,7 +17,7 @@ pub use system::{open, running, signal, start_detached, Lock};
 pub use system::dbus;
 
 /// How high he is and how far he needs an edge to reach, in his own pixels. The same numbers as in the engine.
-pub const TALL: i32 = 40;
+pub const TALL: i32 = 41;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
