@@ -44,7 +44,7 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
 
 The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
 
-**Going and coming.** Sent away or told to come back later, he chases a red point off the screen; that takes about three seconds. He comes back from the side with something he found, shows it, and it fades. If the place where he would put it down is in a window that is worked in, he comes without it. With less motion there is no point and no find. A signal or the end of the session stops him at once.
+**Going and coming.** Sent away or told to come back later, he chases a red point off the screen; that takes about three to four seconds from the middle of a screen. He comes back from the side with something he found, shows it, and it fades. If the place where he would put it down is in a window that is worked in, he comes without it. With less motion there is no point and no find. A signal or the end of the session stops him at once.
 
 **Yarn and treats.** Only when you ask for them. The ball falls, rolls along the edges and is put away after half a minute at the latest. He does not get hungry, sad or ill, and clicks go through the things as they go through him.
 
@@ -74,7 +74,7 @@ Where there is no pointer and no window to see, he walks and sleeps along the lo
 
 **How it works on Wayland.** Wayland does not tell programs where the pointer or other windows are. KWin, KDE's window manager, runs small scripts that may know both. Dot hands it one (`desktop/desk/src/linux/kwin.js`) when he starts and takes it out when he stops. It sends places only, over the session bus of this computer, and stops by itself if Dot disappears. No KDE setting is changed. He draws himself in one X11 window through XWayland, because that kind of window may place itself, lies on top and can let clicks through; the same code serves plain X11. Drawing him inside KWin would have been possible too, but a mistake there would take the whole desktop with it. XWayland must be there (it is by default).
 
-**Why Rust with a small JavaScript engine.** Rust builds for all three systems and needs no toolkit here: the Linux program is one file of about 1.5 MB. QuickJS inside it runs `engine/dot.js`, so there is one cat, not two that drift apart. There is no browser engine.
+**Why Rust with a small JavaScript engine.** Rust builds for all three systems and needs no toolkit here: the Linux program is one file of about 1.7 MB. QuickJS inside it runs `engine/dot.js`, so there is one cat, not two that drift apart. There is no browser engine.
 
 Measured on a server, on X11 without a real screen: 0.05 to 0.1 percent of one core asleep, about 1 percent running back and forth, 7 MB of memory. That is his own process. On KDE the small script inside KWin looks 25 times a second while something moves and twice a second when nothing does; what that costs has not been measured.
 
@@ -102,7 +102,7 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - macOS: window, menu, socket.
 
 **Never run**
-- KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen, up to 0.2.1, with the menu beside the clock. Not seen there yet: several screens, scaled screens, the power profile.
+- KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen, up to 0.2.1, with the menu beside the clock. Not seen there yet: everything new since then, several screens, scaled screens, the power profile.
 - GNOME and other Wayland desktops, X11 with a real window manager and compositor.
 - Other browsers, real phones.
 - The CI file `.github/workflows/ci.yml`.
