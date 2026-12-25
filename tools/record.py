@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT, SEED, FPS = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else '5', 60
 DRY = '--dry' in sys.argv
-W, H = 1280, 900
+W, H = 1280, 1010
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -69,8 +69,8 @@ with sync_playwright() as p:
     rest = lambda v: v['mode'] == 'rest'
     marks = {}
     wait(.7)
-    to(1100, 866, 1.1); marks['chase'] = n; wait(6, rest); wait(.5)
-    to(260, 850, 1.0); wait(5, rest); wait(.4)
+    to(1100, 975, 1.1); marks['chase'] = n; wait(6, rest); wait(.5)
+    to(260, 960, 1.0); wait(5, rest); wait(.4)
     c = middle('.card:nth-child(2)'); marks['card'] = n
     to(c[0] + c[2] * .6, c[1] - 40, 1.0); wait(7, rest)
     marks['wash'] = n; wait(12, lambda v: v['state'] == 'wash'); wait(3.2)
