@@ -56,9 +56,9 @@ pub struct World { pub bounds: Rect, pub ledges: Vec<Ledge>, pub quiet: Vec<Rect
 pub struct Picture<'a> { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub px: &'a [u32], pub pet: bool }
 
 /// One line of the menu beside the clock. word: what is ordered when it is chosen, the same as on the command line; without
-/// text it is a line between groups; on: a check mark, or room for one.
+/// text it is a line between groups; on: a mark, or room for one; one_of: a round mark, for one choice out of several.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Item { pub word: String, pub text: String, pub on: Option<bool>, pub sub: Vec<Item> }
+pub struct Item { pub word: String, pub text: String, pub on: Option<bool>, pub one_of: bool, pub sub: Vec<Item> }
 
 /// His head for the place beside the clock: width and pixels, alpha first.
 #[cfg(target_os = "linux")]

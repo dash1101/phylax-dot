@@ -35,6 +35,7 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
     phylax-dot stay | come          stay where you are; come along again
     phylax-dot later 30|60|tomorrow come back in so many minutes, or tomorrow at six
     phylax-dot size 1|1.5|2|3|auto  auto, the default, is 1 times the scale of the display
+    phylax-dot follow often|seldom  how much he comes after the pointer
     phylax-dot name NAME
     phylax-dot autostart on|off     off unless you ask for it
     phylax-dot look                 what he sees, and for each window whether he can sit on it and why not; no titles
@@ -42,7 +43,7 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
 
 The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
 
-**Windows.** Now and then he visits the top edge of a window by himself, walks along it, sits or lies down there, and comes back later. He stands on the edge, so he covers nothing inside that window, and his tail stays away from the corners with the buttons and out of the window you work in. He leaves when another window covers his place, or some seconds after you start to work in the window he sits on. He needs 41 of his pixels of free screen above a window, so maximized windows have no room for him; then he rests in the panel. He cannot see typing itself: the active window counts as the one that is worked in.
+**Windows.** When the pointer has rested for a while he visits the top edge of a window by himself, walks along it, sits or lies down there, and comes back later. He stands on the edge, so he covers nothing inside that window, and his tail stays away from the corners with the buttons and out of the window you work in. He leaves when another window covers his place, or some seconds after you start to work in the window he sits on. He needs 41 of his pixels of free screen above a window, so maximized windows have no room for him; then he rests in the panel. He cannot see typing itself: the active window counts as the one that is worked in.
 
 Every pixel of his is a whole number of screen pixels here, so on a screen without scaling 1.5 looks the same as 2.
 
@@ -110,6 +111,7 @@ First steps on a real KDE desktop: `phylax-dot look` should say "KDE on Wayland"
 ## Tests
 
     node tests/engine.test.js
+    node tests/follow.js                    # how well he comes along, in numbers
     python3 tests/web_test.py               # needs playwright
     cd desktop && cargo test                # needs Xvfb and dbus-daemon for the larger ones, which are skipped without
 

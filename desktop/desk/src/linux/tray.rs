@@ -125,7 +125,7 @@ impl Tray {
             if l.item.text.is_empty() { entry(b, "type", "separator"); return; }
             entry(b, "label", &label(&l.item));
             if !l.sub.is_empty() { entry(b, "children-display", "submenu"); }
-            if let Some(on) = l.item.on { entry(b, "toggle-type", "checkmark"); b.align(8); b.str("toggle-state"); b.sig("i"); b.i32(on as i32); }
+            if let Some(on) = l.item.on { entry(b, "toggle-type", if l.item.one_of { "radio" } else { "checkmark" }); b.align(8); b.str("toggle-state"); b.sig("i"); b.i32(on as i32); }
         });
     }
     fn property(&self, menu: bool, name: &str, b: &mut Put) -> bool {

@@ -58,6 +58,10 @@ fn menu_and_words() {
     say(&["stay"]); std::thread::sleep(Duration::from_millis(200)); choose("Come along"); assert!(!checked("Stay here"));
     assert!(checked("Small")); choose("Large"); assert!(checked("Large") && kept().contains("size = 3"));
     assert!(say(&["size", "auto"]).is_empty()); std::thread::sleep(Duration::from_millis(400)); assert!(checked("Small") && !kept().contains("size"));
+    let m = menu(); let sizes = &m[m.find("'Small'").unwrap()..m.find("'Large'").unwrap() + 90];
+    assert_eq!((sizes.matches("'radio'").count(), sizes.matches("'toggle-state': <1>").count()), (3, 1), "round marks, one of them set: {sizes}");
+    choose("Now and then"); assert!(checked("Now and then") && !checked("A lot") && kept().contains("follow = seldom"));
+    choose("A lot"); assert!(checked("A lot") && !kept().contains("follow"));
     let auto = dir.join("home/.config/autostart/app.phylaxlabs.Dot.desktop");
     choose("Start with the computer"); assert!(checked("Start with the computer") && std::fs::read_to_string(&auto).unwrap().contains("phylax-dot"), "not installed: this very file");
     choose("Start with the computer"); assert!(!checked("Start with the computer") && !auto.exists());
@@ -80,7 +84,7 @@ fn menu_and_words() {
     std::thread::sleep(Duration::from_secs(4)); assert_eq!(say(&["status"]), "Dot is here.\n"); assert!(!kept().contains("away"));
     say(&["later", "60"]); std::thread::sleep(Duration::from_millis(400));
     let v = env!("CARGO_PKG_VERSION");
-    assert_eq!(say(&["settings"]), format!("version = {v}\nstate = later\nminutes = 60\nname = Dot\nsize = auto\nautostart = off\n"));
+    assert_eq!(say(&["settings"]), format!("version = {v}\nstate = later\nminutes = 60\nname = Dot\nfollow = often\nsize = auto\nautostart = off\n"));
     say(&["come"]); std::thread::sleep(Duration::from_millis(300)); assert!(say(&["settings"]).contains("state = here\n"));
     assert!(say(&["look"]).contains("whether he can sit on them") && !dir.join("phylax-dot.look").exists(), "he says what he sees while he runs");
 

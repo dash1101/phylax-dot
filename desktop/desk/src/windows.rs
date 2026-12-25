@@ -64,7 +64,10 @@ unsafe fn menu(h: HWND) {
                 let t = wide(&i.text.replace('&', "&&"));
                 if i.text.is_empty() { AppendMenuW(m, MF_SEPARATOR, 0, null()); }
                 else if !i.sub.is_empty() { let s = CreatePopupMenu(); fill(s, &i.sub, words); AppendMenuW(m, MF_POPUP, s as usize, t.as_ptr()); }
-                else { words.push(i.word.clone()); AppendMenuW(m, MF_STRING | if i.on == Some(true) { MF_CHECKED } else { 0 }, words.len(), t.as_ptr()); }
+                else {
+                    words.push(i.word.clone()); AppendMenuW(m, MF_STRING | if i.on == Some(true) { MF_CHECKED } else { 0 }, words.len(), t.as_ptr());
+                    if i.one_of && i.on == Some(true) { let n = words.len() as u32; CheckMenuRadioItem(m, n, n, n, MF_BYCOMMAND); }
+                }
             }
         }
     }

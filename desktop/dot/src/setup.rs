@@ -17,9 +17,9 @@ fn settings_file() -> PathBuf {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-/// size: None is as large as the display wants. away: he comes back at this second (of the clock that starts in 1970).
-pub struct Settings { pub name: String, pub size: Option<f64>, pub away: Option<u64> }
-impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: None, away: None } } }
+/// seldom: he comes after the pointer only now and then. size: None is as large as the display wants. away: he comes back at this second (of the clock that starts in 1970).
+pub struct Settings { pub name: String, pub size: Option<f64>, pub seldom: bool, pub away: Option<u64> }
+impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: None, seldom: false, away: None } } }
 impl Settings {
     pub fn read() -> Settings { Settings::from(&fs::read_to_string(settings_file()).unwrap_or_default()) }
     pub fn from(text: &str) -> Settings {
@@ -28,6 +28,7 @@ impl Settings {
             match k {
                 "name" => if let Some(n) = name(v) { s.name = n; },
                 "size" => s.size = size(v),
+                "follow" => s.seldom = v == "seldom",
                 "away" => s.away = v.parse().ok(),
                 _ => {}
             }
@@ -39,6 +40,7 @@ impl Settings {
         fs::create_dir_all(f.parent().unwrap())?;
         let mut t = format!("name = {}\n", self.name);
         if let Some(n) = self.size { t += &format!("size = {n}\n"); }
+        if self.seldom { t += "follow = seldom\n"; }
         if let Some(n) = self.away { t += &format!("away = {n}\n"); }
         fs::write(f, t)
     }
@@ -169,7 +171,7 @@ mod tests {
     #[test]
     fn settings() {
         assert_eq!(Settings::from(""), Settings::default());
-        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: Some(3.0), away: None });
+        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: Some(3.0), seldom: false, away: None });
         assert_eq!(Settings::from("size = 99\nname =\n"), Settings::default());
         assert_eq!((size("x1.5"), size("2"), size("nan"), size("-1")), (Some(1.5), Some(2.0), None, None));
     }

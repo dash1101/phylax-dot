@@ -12,6 +12,7 @@ phylax-dot stay             stay where you are
 phylax-dot come             come along again
 phylax-dot later 30|60|tomorrow   come back later: in so many minutes, or tomorrow morning
 phylax-dot size 1|1.5|2|3   how large (always whole pixels of the screen); auto: as large as the display wants
+phylax-dot follow often|seldom   how much he comes after the pointer
 phylax-dot name NAME        what he is called
 phylax-dot autostart on|off start with the computer (off unless you ask)
 phylax-dot install          copy the program into your own folder
@@ -57,11 +58,12 @@ fn go(a: &[&str]) -> Result<(), String> {
             if desk::order(&a.join(" ")) { Ok(()) } else { Err(format!("{} is away. Let him out with: phylax-dot start", s.name)) }
         }
         ["size", v] => { s.size = if *v == "auto" { None } else { Some(setup::size(v).ok_or("sizes are 1, 1.5, 2, 3 and auto")?) }; s.write().map_err(text)?; desk::signal(false); Ok(()) }
+        ["follow", v @ ("often" | "seldom")] => { s.seldom = *v == "seldom"; s.write().map_err(text)?; desk::signal(false); Ok(()) }
         ["settings"] => {
             let (here, left) = (desk::running().is_some(), s.left());
             println!("version = {}\nstate = {}", env!("CARGO_PKG_VERSION"), if !here { "away" } else if left.is_some() { "later" } else { "here" });
             if let (true, Some(t)) = (here, left) { println!("minutes = {}", t.div_ceil(60)); }
-            println!("name = {}\nsize = {}\nautostart = {}", s.name, s.size.map_or("auto".into(), |n| n.to_string()), if setup::autostarts() { "on" } else { "off" });
+            println!("name = {}\nfollow = {}\nsize = {}\nautostart = {}", s.name, if s.seldom { "seldom" } else { "often" }, s.size.map_or("auto".into(), |n| n.to_string()), if setup::autostarts() { "on" } else { "off" });
             Ok(())
         }
         ["name", v @ ..] if !v.is_empty() => { s.name = setup::name(&v.join(" ")).ok_or("he needs a name")?; s.write().map_err(text)?; desk::signal(false); Ok(()) }
@@ -130,7 +132,8 @@ fn answer_file() -> Option<std::path::PathBuf> {
 }
 
 fn menu(s: &setup::Settings, kept: bool) -> Vec<desk::Item> {
-    let one = |word: &str, text: &str, on: Option<bool>| desk::Item { word: word.into(), text: text.into(), on, sub: vec![] };
+    let one = |word: &str, text: &str, on: Option<bool>| desk::Item { word: word.into(), text: text.into(), on, ..Default::default() };
+    let pick = |word: &str, text: &str, on: bool| desk::Item { one_of: true, ..one(word, text, Some(on)) };
     let more = |text: &str, sub: Vec<desk::Item>| desk::Item { text: text.into(), sub, ..Default::default() };
     let line = desk::Item::default;
     let mut m = vec![];
@@ -138,8 +141,9 @@ fn menu(s: &setup::Settings, kept: bool) -> Vec<desk::Item> {
     else { m.extend([one(if kept { "roam" } else { "stay" }, "Stay here", Some(kept)), one("come", "Come along", None)]); }
     m.push(more("Come back later", vec![one("later 30", "In 30 minutes", None), one("later 60", "In an hour", None), one("later tomorrow", "Tomorrow", None)]));
     m.push(line());
-    let now = s.size.unwrap_or(1.0);
-    m.push(more("Size", vec![one("size 1", "Small", Some(now == 1.0)), one("size 2", "Middle", Some(now == 2.0)), one("size 3", "Large", Some(now == 3.0))]));
+    let now = s.size.unwrap_or(1.0).round();                  // 1.5 is drawn as 2 on a plain screen
+    m.push(more("Follows me", vec![pick("follow often", "A lot", !s.seldom), pick("follow seldom", "Now and then", s.seldom)]));
+    m.push(more("Size", vec![pick("size 1", "Small", now == 1.0), pick("size 2", "Middle", now == 2.0), pick("size 3", "Large", now == 3.0)]));
     let auto = setup::autostarts();
     m.push(one(if auto { "autostart off" } else { "autostart on" }, "Start with the computer", Some(auto)));
     m.push(line());
@@ -161,7 +165,7 @@ fn run(say: bool) -> Result<(), String> {
         let mut s = setup::Settings::read();
         let (ratio, zoom) = (d.ratio(), d.zoom());
         let k = pixels(&s, &*d);
-        let mut b = brain::Brain::new(k, seed, d.blind())?;
+        let mut b = brain::Brain::new(k, seed, d.blind(), s.seldom)?;
         let now = || t0.elapsed().as_micros() as f64 / 1000.0;
         if devices.any() { b.device(true, devices.signal, now())?; }
         if kept { b.keep(true)?; }
@@ -209,6 +213,7 @@ fn run(say: bool) -> Result<(), String> {
                     }
                     ["later", v] => match v { "30" => s.leave(1800), "60" => s.leave(3600), "tomorrow" => s.leave(setup::to_morning(desk::seconds_of_day())), _ => save = false }
                     ["size", v] => { if let Some(n) = setup::size(v) { s.size = Some(n); let _ = s.write(); continue 'again; } save = false; }
+                    ["follow", v @ ("often" | "seldom")] => { s.seldom = v == "seldom"; b.lazy(s.seldom)?; let _ = s.write(); save = false; }
                     ["autostart", v @ ("on" | "off")] => { if let Err(e) = setup::autostart(v == "on") { eprintln!("phylax-dot: {e}"); } save = false; }
                     ["look"] => { let t = look(&mut *d, k) + "end\n"; if let Some(f) = answer_file() { let _ = std::fs::write(f, t); } save = false; }
                     _ => save = false,                          // unknown words do nothing

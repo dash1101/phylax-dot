@@ -26,7 +26,8 @@ function check(d, v, w, last) {
     ok(w.ledges.concat([{ x0: w.bounds.x, x1: w.bounds.x + w.bounds.w, y: w.bounds.y + w.bounds.h }]).some(l => l.y === v.y && v.x + f.feet[0] * d.s >= l.x0 - 1 && v.x + f.feet[1] * d.s <= l.x1 + 1), `feet on an edge: ${v.mode} ${v.frame} ${v.x},${v.y}`);
     if (last && last.mode === v.mode && last.y === v.y && !w.moves) {
       const dx = Math.abs(v.x - last.x);
-      ok(dx === 0 || (Math.abs(dx - d.q(ART.stride * d.s)) < 1e-6 && last.frame !== v.frame), `a step is ${ART.stride} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
+      const g = /^run[lr](\d)/.exec(v.frame), a = g ? [9, 9, 24, 12][g[1]] : ART.stride;
+      ok(dx === 0 || (Math.abs(dx - d.q(a * d.s)) < 1e-6 && last.frame !== v.frame), `a step is ${a} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
     }
   }
 }
@@ -180,7 +181,7 @@ test('desktop: visits a window by himself, walks along it, and leaves it when so
     const d = cat({ seed }), w = P([top('a', 300, 400, 900)]); d.pointer(200, 700, 0);
     let steps = 0; let r = run(d, w, 0, 75000, q => { if (q.id === 'a' && q.mode === 'walk') steps++; if (q.id === 'a' && q.mode === 'rest') q.was_there = 1; });
     ok(d.was_there, 'has been there after 75 s, seed ' + seed); if (steps > 60) along++;
-    for (let k = 0; k < 400 && !(d.id === 'a' && d.mode === 'rest'); k++) r = run(d, w, r.t, 1000);
+    for (let k = 0; k < 60 && !(d.id === 'a' && d.mode === 'rest'); k++) { d.pointer(700 + 200 * (k % 2), 330, r.t); r = run(d, w, r.t, 4000); }
     const b = P([top('a', 300, 400, 900, { busy: true })], { quiet: [{ x: 300, y: 400, w: 900, h: 456 }] });
     r = run(d, b, r.t, 25000); ok(d.id !== 'a' && !d.blocked(d.x, d.y, true, 4), 'gives it back: ' + d.id + ' ' + d.x + ' ' + d.mode + ' ' + (d.goal ? d.goal.kind + d.goal.x : ''));
   }
@@ -204,6 +205,14 @@ test('desktop: a maximized window: he keeps to the foot of the screen, without g
   d.pointer(d.x, 880, r.t); r = run(d, w, r.t, 200); d.pointer(d.x, 881, r.t); r = run(d, w, r.t, 8000); ok(!d.isOver() || d.phase === 'sleep', 'aside for the pointer in the panel');
   const e = cat(), v = { bounds: w.bounds, ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }], quiet: [{ x: 0, y: 0, w: 1600, h: 900 }] }; let seen = 0;
   run(e, v, 0, 60000, (q, t) => { if (t % 800 === 0) q.pointer(t % 1600, 300, t); if (q.visible) seen++; }); ok(!seen, 'no room at all: not there');
+});
+test('desktop: comes along as well as version 0.1 did, on the same ways of the pointer', () => {
+  // came near, for 0.1 at its size of 2 (commit 2d7f4a7); see tests/follow.js. The new one may be at most .05 below it:
+  // with two windows side by side and a pointer that never rests he now has two edges to choose from, and jumps cost him time.
+  const old = { 'one large window, read': .64, 'one large window, write': .45, 'one large window, busy': .47, 'two side by side, read': .82, 'two side by side, write': .60, 'two side by side, busy': .79,
+    'a small one over a maximized one, read': .93, 'a small one over a maximized one, write': .74, 'a small one over a maximized one, busy': .57, 'only a maximized one, read': .16, 'only a maximized one, write': .28, 'only a maximized one, busy': .63 };
+  const r = require('./follow.js').all(E, ART, { scale: 1, desk: true });
+  for (const k in old) ok(r[k].came >= old[k] - .05 && r[k].soon >= .9 && r[k].wait < 500, `${k}: near ${r[k].came.toFixed(2)}, before ${old[k]}; sets out ${r[k].soon.toFixed(2)} after ${r[k].wait} ms`);
 });
 test('desktop: asleep he needs no timer', () => {
   for (let seed = 1; seed < 9; seed++) { const d = cat({ seed }); d.pointer(700, 700, 0); const r = run(d, P([top('a', 300, 400, 900)]), 0, 900000, null, true); ok(d.phase === 'sleep' && r.v.next === null, 'seed ' + seed); }

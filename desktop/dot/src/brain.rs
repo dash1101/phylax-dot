@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 const GLUE: &str = r#"
 var dot;
-function begin(scale, seed, alone) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true }); }
+function begin(scale, seed, alone, lazy) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true, lazy: lazy }); }
+function lazy(on) { dot.lazy = on; }
 function keep(on) { dot.keep(on); }
 function bye(now) { dot.bye(now); }
 function come(x, y, now) { dot.call(x, y, now); }
@@ -36,7 +37,7 @@ pub struct Brain { ctx: Context, _rt: Runtime, t0: Instant, until: Arc<AtomicU64
 type R<T> = Result<T, String>;
 
 impl Brain {
-    pub fn new(scale: i32, seed: u32, alone: bool) -> R<Brain> {
+    pub fn new(scale: i32, seed: u32, alone: bool, lazy: bool) -> R<Brain> {
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         rt.set_memory_limit(24 << 20);
         rt.set_max_stack_size(256 << 10);
@@ -51,7 +52,7 @@ impl Brain {
             }
             Ok(())
         })?;
-        b.call::<_, ()>("begin", (scale, seed, alone))?;
+        b.call::<_, ()>("begin", (scale, seed, alone, lazy))?;
         Ok(b)
     }
     fn call<A, T>(&self, name: &str, args: A) -> R<T> where A: for<'js> rquickjs::function::IntoArgs<'js>, T: for<'js> rquickjs::FromJs<'js> {
@@ -63,6 +64,7 @@ impl Brain {
     }
     pub fn see(&self, world: &str) -> R<()> { self.call("see", (world,)) }
     pub fn point(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("point", (x, y, now)) }
+    pub fn lazy(&self, on: bool) -> R<()> { self.call("lazy", (on,)) }
     pub fn keep(&self, on: bool) -> R<()> { self.call("keep", (on,)) }
     pub fn bye(&self, now: f64) -> R<()> { self.call("bye", (now,)) }
     pub fn come(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("come", (x, y, now)) }
@@ -111,7 +113,7 @@ mod tests {
     }
     #[test]
     fn follows_goes_to_studio_and_sleeps() {
-        let mut b = Brain::new(2, 5, false).unwrap();
+        let mut b = Brain::new(2, 5, false, false).unwrap();
         b.see(&arrange(&seen(), 2, None).json()).unwrap();
         let mut t = 0.0;
         run(&mut b, &mut t, 1500.0);
@@ -131,7 +133,7 @@ mod tests {
     /// times. Gives the share of the time he spent on each edge, and how often he came to a window.
     fn work(windows: Vec<Win>, scale: i32, seed: u32) -> (std::collections::BTreeMap<String, f64>, u32) {
         let s = Seen { screens: vec![Screen { full: Rect::new(0, 0, 1920, 1080), work: Rect::new(0, 0, 1920, 1036) }], windows, calm: false };
-        let b = Brain::new(scale, seed, false).unwrap();
+        let b = Brain::new(scale, seed, false, false).unwrap();
         let w = arrange(&s, scale, None);
         b.see(&w.json()).unwrap();
         let home = s.windows.iter().find(|q| q.active).map_or(Rect::new(0, 0, 1920, 1036), |q| q.at);
@@ -185,7 +187,7 @@ mod tests {
             for seed in 1..3 {
                 let (spent, n) = work(w.clone(), 1, seed);
                 println!("{name}, {seed}: {n} visits, {:?}", spent.iter().map(|(k, v)| format!("{k} {:.0}%", v * 100.0)).collect::<Vec<_>>());
-                assert!(spent.get("moving").copied().unwrap_or(0.0) < 0.25, "he runs about too much");
+                assert!(spent.get("moving").copied().unwrap_or(0.0) < 0.4, "he runs about too much");
                 assert!(can || n == 0);
                 all += n; no += (n == 0) as i32;
             }
@@ -194,7 +196,7 @@ mod tests {
     }
     #[test]
     fn a_loop_without_end_is_stopped() {
-        let b = Brain::new(1, 1, false).unwrap();
+        let b = Brain::new(1, 1, false, false).unwrap();
         b.ctx.with(|c| c.eval::<(), _>("function stuck() { for (;;) {} }").unwrap());
         assert!(b.call::<_, ()>("stuck", ()).is_err());
     }

@@ -1,5 +1,11 @@
 # What is new in Dot
 
+## 0.2.1
+
+- **He follows you again.** He sets out at once, runs in a gallop, and comes along the nearest free edge also while you work in a window. Visits wait until the pointer has rested, and end when it moves.
+- **Follows me: a lot, or now and then.** A new choice in his menu, and `phylax-dot follow often` or `seldom`.
+- **Round marks for the sizes** in the menu, because it is one choice out of three.
+
 ## 0.2.0
 
 - **He visits your windows.** Now and then he walks along the top edge of a window, sits or lies down there, and leaves when you work in it.
