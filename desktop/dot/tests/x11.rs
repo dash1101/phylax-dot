@@ -105,7 +105,8 @@ fn on_x11() {
     s.wins.clear(); s.tell();                                                       // but not in his way
     s.point(1000, 700);
     s.run(None);
-    s.until("he sits on the panel beside the pointer", 45, |s| s.seen().is_some_and(|r| r.3 == PANEL as i32 && r.0 > 850 && r.2 < 1160) && s.state() == "sit");
+    // Within 120 of the place beside the pointer he stays where he is, on purpose: so up to about 230 away.
+    s.until("he sits on the panel beside the pointer", 45, |s| s.seen().is_some_and(|r| r.3 == PANEL as i32 && r.0 > 770 && r.2 < 1230) && s.state() == "sit");
     s.picture("1-panel.ppm");
 
     // Clicks go through him to the window behind, and nobody loses the focus.
