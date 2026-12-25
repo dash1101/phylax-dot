@@ -1,5 +1,11 @@
 # What is new in Dot
 
+## 0.3.1
+
+- **He brings his find also when a window fills the screen:** then he comes along the panel, where he covers no window. A panel lower than he is has no room for that.
+- **Fixed: a box could show around him** when the yarn rolled far away, on KDE and other desktops with a compositor.
+- **Fixed: with less motion** he could vanish in the middle of the screen on his way out. He walks all the way now.
+
 ## 0.3.0
 
 - **He leaves in style.** Sent away, or told to come back later, he sees a small red point, crouches, wiggles, and chases it off the screen. With less motion he simply walks off. At the end of a session he is gone at once.

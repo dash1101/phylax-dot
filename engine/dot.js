@@ -458,7 +458,7 @@ var DotEngine = (function () {
     this.gait = (this.gait + 1) % 8; this.moving = true;
     this.frame = 'walk' + this.face(dir) + this.gait;
     if (this.desk && !g.run) {                         // he starts and stops slowly, a trot only on a long way
-      var n = this.steps++, slow = left < 10 * s ? 115 : left < 20 * s ? 92 : left < 34 * s ? 76 : 0, base = g.trot ? 36 : 56;
+      var n = this.steps++, slow = g.through ? 0 : left < 10 * s ? 115 : left < 20 * s ? 92 : left < 34 * s ? 76 : 0, base = g.trot ? 36 : 56;
       this.until = now + Math.max(slow, n < 2 ? 105 : n < 4 ? 84 : n < 7 && g.trot ? 62 : base); return;
     }
     this.until = now + (left < 14 * s ? 100 : left < 40 * s ? 67 : g.run && left > 95 * s ? 33 : g.kind === 'own' ? 67 : 50);
@@ -796,11 +796,11 @@ var DotEngine = (function () {
   // ---- small acts: leaving, coming home, yarn, a treat ----
 
   // The end of an edge that reaches the side of the screen: where he can leave, or come in.
-  D.door = function (dir) {
+  D.door = function (dir, low) {                       // low: also along the panel, where he covers no window
     var b = this.w.bounds, best = null, cost = 1e18, me = this, here = this.under();
     here = here && find(this.open, this.id, this.x) || here;
     this.open.forEach(function (l) {
-      if (l.refuge || l.perch) return;
+      if (l.perch || l.refuge && (!low || l.tall < TALL * me.s)) return;
       [-1, 1].forEach(function (d) {
         if (dir && d !== dir || (d < 0 ? l.x0 > b.x + 1 : l.x1 < b.x + b.w - 1)) return;
         var x = d < 0 ? l.lo : l.hi, c = Math.abs(x - me.x) + Math.abs(l.y - me.y);
@@ -829,10 +829,10 @@ var DotEngine = (function () {
     this.mode = 'rest'; this.phase = 'sit'; this.bit = { k: k, end: now + 32000, bats: 4 + Math.floor(3 * this.rnd()) };
     var up = asleep ? [['sleep_ear', 120], ['loaf_alert', 260]] : [], room = this.x - l.lo > l.hi - this.x ? -1 : 1;
     if (k === 'leave') {
-      out = this.door(0);
+      out = this.door(0, l.refuge);
       if (!out) return this.vanish(now);
       this.bit.out = out; this.dir = out.dir;
-      var off = function (t) { me.go({ id: out.l.id, x: out.x, off: out.x - out.l.ox, kind: 'bit', through: true, run: !me.w.calm }, t); };
+      var off = function (t) { me.go({ id: out.l.id, x: out.x, off: out.x - out.l.ox, kind: 'bit', through: true, run: !me.w.calm, trot: true }, t); };
       if (this.w.calm || !this.art.frames.laser0) { this.thing = null; off(now); return; }
       this.thing = { frame: 'laser0', laser: true, x: this.x + out.dir * 62 * s, x0: this.x + out.dir * 62 * s, y: l.y, t: now };
       this.play(up.concat([['sit_alert', 430], ['pounce>0', 150], ['pounce>1', 110], ['pounce>0', 90], ['pounce>2', 110], ['pounce>1', 110], ['pounce>0', 110]]), now, function (t) {
@@ -911,10 +911,10 @@ var DotEngine = (function () {
     this.enter = false;
     if (this.p) dir = this.p.x > b.x + b.w / 2 ? 1 : -1;
     this.x = dir > 0 ? b.x + b.w : b.x; this.y = b.y + b.h; this.id = null; this.to = null;
-    for (k = 0; k < 2 && this.to === null; k++, dir = -dir) {
-      d = this.door(dir);
+    for (k = 0; k < 4; k++, dir = -dir) {              // the panel itself when a window reaches down to it
+      d = this.door(dir, k > 1);
       x = d && clamp(d.x - dir * (70 + 110 * this.rnd()) * s, d.l.lo, d.l.hi);
-      if (d && !this.blocked(x, d.l.y, true)) { this.to = x; break; }
+      if (d && (d.l.refuge || !this.blocked(x, d.l.y, true))) { this.to = x; break; }
     }
     if (this.to === null) return false;                // that would be in somebody's work
     mine = FINDS.filter(function (n) { return me.art.frames[n] && me.art.frames.carryr0 && n !== me.found; });
@@ -954,7 +954,7 @@ var DotEngine = (function () {
         this.galop = this.galop === undefined ? 0 : (this.galop + 1) % 4; this.x += this.dir * this.q(GALLOP[this.galop] * s); this.frame = 'run' + this.face(this.dir) + this.galop; this.until += 45;
       } else {
         this.gait = (this.gait + 1) % 8; this.x += this.dir * this.q(this.art.stride * s);
-        this.frame = (this.thing && this.thing.hold ? 'carry' : 'walk') + this.face(this.dir) + this.gait; this.until += 50;
+        this.frame = (this.thing && this.thing.hold ? 'carry' : 'walk') + this.face(this.dir) + this.gait; this.until += this.mode === 'off' ? 36 : 50;
       }
       this.off = this.x - l.ox;
       if (this.until < now - 200) this.until = now;

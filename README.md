@@ -44,7 +44,7 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
 
 The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
 
-**Going and coming.** Sent away or told to come back later, he chases a red point off the screen; that takes about three to four seconds from the middle of a screen. He comes back from the side with something he found, shows it, and it fades. If the place where he would put it down is in a window that is worked in, he comes without it. With less motion there is no point and no find. A signal or the end of the session stops him at once.
+**Going and coming.** Sent away or told to come back later, he chases a red point off the screen; that takes about three to four seconds from the middle of a screen. He comes back from the side with something he found, shows it, and it fades. When the window you work in fills the screen he comes along the panel instead; if that is lower than he is, he comes without a find. With less motion there is no point and no find. A signal or the end of the session stops him at once.
 
 **Yarn and treats.** Only when you ask for them. The ball falls, rolls along the edges and is put away after half a minute at the latest. He does not get hungry, sad or ill, and clicks go through the things as they go through him.
 
@@ -76,7 +76,7 @@ Where there is no pointer and no window to see, he walks and sleeps along the lo
 
 **Why Rust with a small JavaScript engine.** Rust builds for all three systems and needs no toolkit here: the Linux program is one file of about 1.7 MB. QuickJS inside it runs `engine/dot.js`, so there is one cat, not two that drift apart. There is no browser engine.
 
-Measured on a server, on X11 without a real screen: 0.05 to 0.1 percent of one core asleep, about 1 percent running back and forth, 7 MB of memory. That is his own process. On KDE the small script inside KWin looks 25 times a second while something moves and twice a second when nothing does; what that costs has not been measured.
+Measured on a server, on X11 without a real screen: 0.05 to 0.1 percent of one core asleep, about 2 percent moving back and forth, 7.5 MB of memory. That is his own process. On KDE the small script inside KWin looks 25 times a second while something moves and twice a second when nothing does; what that costs has not been measured.
 
 ### Unsigned programs
 

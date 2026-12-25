@@ -280,8 +280,15 @@ test('leaving and coming back: with less motion, in full screen, twice, and in a
   d.back(); r = run(d, calm, s.r.t, 500); ok(d.visible && !d.thing && d.phase === 'sleep', 'and is simply there again');
   d = cat(); r = run(d, w, 0, 3000); run(d, full, r.t, 100); d.begin('leave'); r = run(d, full, r.t + 100, 100); ok(!d.visible, 'in full screen he is away at once'); r = run(d, w, r.t, 5000); ok(!d.visible, 'and stays away afterwards');
   d.back(); r = run(d, w, r.t, 200); d.begin('leave'); s = seenIn(d, w, r.t, 30000); ok(s.gone, 'sent away again with something in his mouth');
-  const max = P([], { quiet: [{ x: 0, y: 0, w: 1600, h: 856 }] }); d.back(); r = run(d, max, s.r.t, 20000); ok(d.visible && d.id === 'under' && !d.thing, 'a maximized window: he comes up in the panel, without a find: ' + d.id);
+  const max = P([], { quiet: [{ x: 0, y: 0, w: 1600, h: 856 }] }); d.back(); 
+  s = seenIn(d, max, s.r.t, 26000, q => ok(q.mode !== 'rest' || q.id === 'under', 'keeps to the panel')); r = s.r; ok(d.visible && d.id === 'under' && !d.thing && s.fade === 3 && (s.frames.proudr || s.frames.proudl), 'a maximized window: he brings his find along the panel: ' + d.id);
+  d = cat({ scale: 2 }); d.back(); s = seenIn(d, max, 0, 20000); ok(!s.modes.in, 'a panel too low for him: no way in there');
+  d = cat(); d.back(); r = run(d, max, 0, 26000);
   d.begin('leave'); s = seenIn(d, max, r.t, 12000); ok(s.gone, 'and out from there');
+  // The longest way, two screens of 1920 at size 1, in less than the program waits for him (GOING in main.rs).
+  const far = { bounds: { x: 0, y: 0, w: 3840, h: 1080 }, quiet: [], ledges: [{ id: 'panel', x0: 0, x1: 3840, y: 1036, room: 44 }] };
+  const wait = +/GOING: f64 = ([\d_]+)/.exec(require('fs').readFileSync(__dirname + '/../desktop/dot/src/main.rs', 'utf8'))[1].replace(/_/g, '');
+  for (const c of [false, true]) { const q = Object.assign({}, far, { calm: c }); d = cat(); r = run(d, q, 0, 2000); d.stand(d.raw[0], 1900); d.begin('leave'); s = seenIn(d, q, r.t, 60000); ok(s.gone && s.gone < wait * .7, `two screens, less motion ${c}: gone after ${s.gone} of ${wait}`); }
   const finds = {}; for (let k = 1; k < 60; k++) { d = cat({ seed: k }); d.back(); s = seenIn(d, w, 0, 2000); Object.assign(finds, s.things); } ok(Object.keys(finds).length === 6, 'six different finds: ' + Object.keys(finds));
 });
 test('yarn: he chases and bats it, then it is put away. A treat: he comes, eats, and is happy', () => {

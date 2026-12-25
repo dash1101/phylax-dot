@@ -12,7 +12,7 @@ use std::time::Instant;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::shape::{self, ConnectionExt as _};
-use x11rb::protocol::xproto::{self, ConnectionExt as _, *};
+use x11rb::protocol::xproto::{ConnectionExt as _, *};
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -62,7 +62,7 @@ pub fn open() -> Result<Box<dyn Desk>> {
     let map = x.generate_id().map_err(other)?;
     x.create_colormap(ColormapAlloc::NONE, map, screen.root, visual).map_err(other)?;
     let win = x.generate_id().map_err(other)?;
-    let look = CreateWindowAux::new().background_pixmap(xproto::BackPixmap::NONE).border_pixel(0).colormap(map).override_redirect(1)
+    let look = CreateWindowAux::new().background_pixel(0).border_pixel(0).colormap(map).override_redirect(1)
         .event_mask(EventMask::EXPOSURE | EventMask::BUTTON_PRESS | EventMask::VISIBILITY_CHANGE);
     x.create_window(depth, win, screen.root, 0, 0, STAGE.0 as u16, STAGE.1 as u16, 0, WindowClass::INPUT_OUTPUT, visual, &look).map_err(other)?;
     let gc = x.generate_id().map_err(other)?;
@@ -244,7 +244,7 @@ impl Linux {
         while let Ok(Some(e)) = self.x.poll_for_event() {
             match e {
                 Event::ButtonPress(b) if b.detail == 1 => n.clicked = true,
-                Event::Expose(e) if e.count == 0 => { let _ = self.paint(self.was); }
+                Event::Expose(e) if e.count == 0 && !self.frame.is_empty() => { let _ = self.paint(Some(Rect::new(0, 0, self.stage.w, self.stage.h))); }
                 Event::PropertyNotify(p) if [self.atoms._NET_CLIENT_LIST_STACKING, self.atoms._NET_ACTIVE_WINDOW, self.atoms._NET_CURRENT_DESKTOP, self.atoms._NET_WORKAREA].contains(&p.atom) => self.dirty = true,
                 Event::VisibilityNotify(v) if v.state != Visibility::UNOBSCURED && self.up && self.raised.elapsed() > Duration::from_secs(1) => {
                     self.raise();
@@ -300,6 +300,8 @@ impl Linux {
             self.stage.x = p.x + p.w / 2 - self.stage.w / 2; self.stage.y = p.y + p.h / 2 - self.stage.h / 2;
             self.x.configure_window(self.win, &ConfigureWindowAux::new().x(self.stage.x).y(self.stage.y).width(self.stage.w as u32).height(self.stage.h as u32)).map_err(other)?;
             at = Rect::new(p.x - self.stage.x, p.y - self.stage.y, p.w, p.h);
+            // What a window gains when it grows is not clear by itself.
+            if first && self.up { self.paint(Some(Rect::new(0, 0, self.stage.w, self.stage.h)))?; }
         }
         let old = self.was;
         if let Some(w) = old { self.wipe(w); }

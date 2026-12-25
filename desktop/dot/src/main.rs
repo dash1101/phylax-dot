@@ -94,7 +94,7 @@ fn go(a: &[&str]) -> Result<(), String> {
 
 /// Sends him away in his own time: he runs off the screen, that takes some seconds. If he does not, he is stopped.
 fn leave() {
-    if desk::order("stop") { for _ in 0..200 { if desk::running().is_none() { return; } std::thread::sleep(std::time::Duration::from_millis(60)); } }
+    if desk::order("stop") { let t = Instant::now(); while t.elapsed().as_millis() < GOING as u128 + 2000 { if desk::running().is_none() { return; } std::thread::sleep(std::time::Duration::from_millis(60)); } }
     stop();
 }
 fn stop() {
@@ -164,6 +164,8 @@ fn menu(s: &setup::Settings, kept: bool, zoom: f64) -> Vec<desk::Item> {
     m
 }
 
+/// The longest he may take to go, in milliseconds: with less motion he walks, and on two wide screens that is a way.
+const GOING: f64 = 40_000.0;
 const NOWHERE: &str = r#"{"bounds":{"x":0,"y":0,"w":0,"h":0},"hidden":true,"calm":false,"ledges":[],"quiet":[]}"#;
 
 fn run(say: bool) -> Result<(), String> {
@@ -204,7 +206,7 @@ fn run(say: bool) -> Result<(), String> {
             if say && v.state != state { state = v.state.clone(); println!("{:8.1} {} at {}, {}", t / 1000.0, state, v.x, v.y); }
             if say && timed && v.next.is_none() { println!("{:8.1} {state} without a timer", t / 1000.0); }
             timed = v.next.is_some();
-            if going.is_some_and(|g| !v.visible || t - g > 15000.0) {
+            if going.is_some_and(|g| !v.visible || t - g > GOING) {
                 if last { d.show(None); return Ok(()); }
                 going = None; news = desk::News::default();
                 if s.away.is_none() { b.back()?; }                  // called back while he ran

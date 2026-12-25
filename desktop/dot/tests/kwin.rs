@@ -138,7 +138,33 @@ fn on_a_stand_in_for_kde() {
     until("full screen: he is away", 2, &|| seen().is_none());
     order("workspace.stackingOrder = [win('0d', 0, 0, 1280, 756, { active: true })];");
     until("a window fills the screen: he sleeps down on the panel", 60, &|| seen().is_some_and(|r| r.3 == 1200) && text().lines().last().unwrap().contains(" sleep") | text().contains(" breath"));
+    // Large, with the yarn far away from him: his window grows. Nothing but him and the ball may be in it: clear pixels all
+    // around. A picture is never higher than the jump of the ball, and never has more solid pixels than the two together.
+    order("workspace.stackingOrder = []; workspace.cursorPos = { x: 640, y: 300 };");
+    std::fs::write(dir.join("phylax-dot.order"), "size 2\n").unwrap(); unsafe { libc::kill(him, libc::SIGHUP); }
+    let solid = || -> Option<(u16, usize)> {
+        let w = x.query_tree(root).ok()?.reply().ok()?.children.into_iter().rev().find(|w| x.get_property(false, *w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64).unwrap().reply().is_ok_and(|c| c.value.starts_with(b"phylax-dot")))?;
+        let g = x.get_geometry(w).ok()?.reply().ok()?;
+        let p = x.generate_id().ok()?;
+        x.composite_name_window_pixmap(w, p).ok()?.check().ok()?;
+        let i = x.get_image(ImageFormat::Z_PIXMAP, p, 0, 0, g.width, g.height, !0).ok()?.reply().ok()?;
+        x.free_pixmap(p).ok()?;
+        Some((g.width, i.data.chunks(4).filter(|q| q[3] != 0).count()))
+    };
+    std::thread::sleep(Duration::from_secs(4));
+    let (mut widest, mut most) = (0, 0);
+    for _ in 0..4 {
+        std::fs::write(dir.join("phylax-dot.order"), "yarn\n").unwrap(); unsafe { libc::kill(him, libc::SIGHUP); }
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(14) { if let Some((w, n)) = solid() { widest = widest.max(w); most = most.max(n); } std::thread::sleep(Duration::from_millis(30)); }
+        if widest > 900 { break; }
+    }
+    println!("widest {widest}, most solid pixels {most}");
+    assert!(widest > 900, "the window never grew: {widest}");
+    assert!(most < 1500 * 9 * 2, "something else is drawn: {most} pixels");
     // Nothing moves: nothing is sent.
+    until("he rests again", 60, &|| text().trim_end().ends_with("without a timer") || text().lines().last().unwrap().contains(" sit"));
+    order("workspace.stackingOrder = [win('0e', 0, 0, 1280, 756, { active: true })];");
     std::thread::sleep(Duration::from_secs(3));
     let n = log.lock().unwrap().len(); std::thread::sleep(Duration::from_secs(3));
     assert_eq!(log.lock().unwrap().len(), n, "silence on the bus");
