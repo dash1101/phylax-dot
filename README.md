@@ -33,6 +33,7 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
 
     phylax-dot start | stop | status
     phylax-dot stay | come          stay where you are; come along again
+    phylax-dot yarn | treat         throw him a ball; give him a treat
     phylax-dot later 30|60|tomorrow come back in so many minutes, or tomorrow at six
     phylax-dot size 1|1.5|2|auto    auto, the default, is 1 times the scale of the display
     phylax-dot follow often|seldom  how much he comes along with the pointer; seldom unless you ask
@@ -42,6 +43,10 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
     phylax-dot uninstall            takes everything away again
 
 The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
+
+**Going and coming.** Sent away or told to come back later, he chases a red point off the screen; that takes about three seconds. He comes back from the side with something he found, shows it, and it fades. If the place where he would put it down is in a window that is worked in, he comes without it. With less motion there is no point and no find. A signal or the end of the session stops him at once.
+
+**Yarn and treats.** Only when you ask for them. The ball falls, rolls along the edges and is put away after half a minute at the latest. He does not get hungry, sad or ill, and clicks go through the things as they go through him.
 
 **Following.** When the pointer has come to rest somewhere else he looks up, then he walks over on the edge he is on, stops beside it and rests a good while. Small moves do not count. To another edge he hops only when his own does not lead there, and then not again for a while.
 

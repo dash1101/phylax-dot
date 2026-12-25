@@ -10,7 +10,8 @@ var dot;
 function begin(scale, seed, alone, lively) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true, lively: lively }); }
 function lively(on) { dot.lively = on; }
 function keep(on) { dot.keep(on); }
-function bye(now) { dot.bye(now); }
+function act(what) { dot.begin(what); }
+function back() { dot.back(); }
 function come(x, y, now) { dot.call(x, y, now); }
 var world = null;
 function see(json) { world = JSON.parse(json); }
@@ -18,8 +19,8 @@ function point(x, y, now) { dot.pointer(x, y, now); }
 function pet(now) { dot.pet(now); }
 function device(on, signal, now) { dot.device({ on: on, signal: signal }, now); }
 function step(now) {
-  var v = dot.step(now, world), a = DOT_ART.frames[v.frame];
-  return [v.frame, v.x - a.ax * dot.s, v.y - a.ay * dot.s, v.visible && !v.veiled ? 1 : 0, v.pettable ? 1 : 0, v.light, v.next === null ? -1 : Math.ceil(v.next), v.phase === "sleep" && v.mode === "rest" || v.mode === "away" ? 0 : 1, v.state].join(" ");
+  var v = dot.step(now, world), a = DOT_ART.frames[v.frame], t = v.thing, b = t && DOT_ART.frames[t.frame];
+  return [v.frame, v.x - a.ax * dot.s, v.y - a.ay * dot.s, v.visible && !v.veiled ? 1 : 0, v.pettable ? 1 : 0, v.light, v.next === null ? -1 : Math.ceil(v.next), v.phase === "sleep" && v.mode === "rest" || v.mode === "away" ? 0 : 1, v.state].concat(t && !v.veiled ? [t.frame, t.x - b.ax * dot.s, t.y - b.ay * dot.s, t.fade] : []).join(" ");
 }
 function picture(name, light) {
   var p = DotEngine.colors(DOT_ART, light), out = [];
@@ -29,7 +30,9 @@ function picture(name, light) {
 "#;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct View { pub frame: String, pub x: i32, pub y: i32, pub visible: bool, pub pet: bool, pub light: u8, pub next: Option<Duration>, pub awake: bool, pub state: String }
+pub struct View { pub frame: String, pub x: i32, pub y: i32, pub visible: bool, pub pet: bool, pub light: u8, pub next: Option<Duration>, pub awake: bool, pub state: String,
+    /// What lies beside him or hangs from his mouth: its picture, where, and how far it has faded, 0 to 4.
+    pub thing: Option<(String, i32, i32, u8)> }
 pub struct Image { pub w: i32, pub h: i32, pub px: Vec<u32> }
 
 pub struct Brain { ctx: Context, _rt: Runtime, t0: Instant, until: Arc<AtomicU64>, pictures: HashMap<(String, u8), Image>, scale: i32 }
@@ -66,7 +69,8 @@ impl Brain {
     pub fn point(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("point", (x, y, now)) }
     pub fn lively(&self, on: bool) -> R<()> { self.call("lively", (on,)) }
     pub fn keep(&self, on: bool) -> R<()> { self.call("keep", (on,)) }
-    pub fn bye(&self, now: f64) -> R<()> { self.call("bye", (now,)) }
+    pub fn act(&self, what: &str) -> R<()> { self.call("act", (what,)) }
+    pub fn back(&self) -> R<()> { self.call("back", ()) }
     pub fn come(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("come", (x, y, now)) }
     pub fn pet(&self, now: f64) -> R<()> { self.call("pet", (now,)) }
     pub fn device(&self, on: bool, signal: Option<u8>, now: f64) -> R<()> { self.call("device", (on, signal.unwrap_or(100) as i32, now)) }
@@ -75,7 +79,28 @@ impl Brain {
         let w: Vec<&str> = s.split(' ').collect();
         let n = |i: usize| w.get(i).and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("odd answer: {s}"));
         Ok(View { frame: w[0].into(), x: n(1)?.round() as i32, y: n(2)?.round() as i32, visible: n(3)? > 0.0, pet: n(4)? > 0.0, light: n(5)? as u8,
-            next: Some(n(6)?).filter(|v| *v >= 0.0).map(|v| Duration::from_millis(v as u64)), awake: n(7)? > 0.0, state: w.get(8).unwrap_or(&"").to_string() })
+            next: Some(n(6)?).filter(|v| *v >= 0.0).map(|v| Duration::from_millis(v as u64)), awake: n(7)? > 0.0, state: w.get(8).unwrap_or(&"").to_string(),
+            thing: match w.get(9) { Some(f) => Some((f.to_string(), n(10)?.round() as i32, n(11)?.round() as i32, n(12)? as u8)), None => None } })
+    }
+    /// All there is to draw, in one picture, and where it goes.
+    pub fn scene(&mut self, v: &View) -> R<(i32, i32, i32, i32, std::borrow::Cow<'_, [u32]>)> {
+        let Some((name, tx, ty, fade)) = &v.thing else { let p = self.picture(&v.frame, v.light)?; return Ok((v.x, v.y, p.w, p.h, (&p.px[..]).into())) };
+        let (w, h) = { let p = self.picture(&v.frame, v.light)?; (p.w, p.h) };
+        let (tw, th) = { let p = self.picture(name, 1)?; (p.w, p.h) };
+        let (x, y) = (v.x.min(*tx), v.y.min(*ty));
+        let (all, high) = ((v.x + w).max(tx + tw) - x, (v.y + h).max(ty + th) - y);
+        if all > 6000 || high > 6000 { let p = self.picture(&v.frame, v.light)?; return Ok((v.x, v.y, p.w, p.h, (&p.px[..]).into())); }
+        let mut px = vec![0u32; (all * high) as usize];
+        let k = self.scale;
+        for (frame, light, at, fade) in [(&v.frame, v.light, (v.x - x, v.y - y), 0), (name, 1, (tx - x, ty - y), *fade as i32)] {
+            let p = self.picture(frame, light)?;
+            for j in 0..p.h { for i in 0..p.w {
+                let c = p.px[(j * p.w + i) as usize];
+                // It fades by losing whole pixels of his size, so every pixel stays solid or clear.
+                if c != 0 && (i / k + 2 * (j / k)) % 4 >= fade { px[((at.1 + j) * all + at.0 + i) as usize] = c; }
+            } }
+        }
+        Ok((x, y, all, high, px.into()))
     }
     /// One picture, scale times as large, every pixel solid or clear.
     pub fn picture(&mut self, frame: &str, light: u8) -> R<&Image> {
@@ -193,6 +218,27 @@ mod tests {
             }
             assert!(!can || no == 0 && all >= 2, "{name}: {all} visits in an hour");
         }
+    }
+    #[test]
+    fn what_he_brings_is_drawn_with_him_and_fades() {
+        let mut b = Brain::new(2, 5, false, false).unwrap();
+        let mut s = seen(); s.windows.clear();
+        b.see(&arrange(&s, 2, None).json()).unwrap();
+        b.back().unwrap();
+        let (mut t, mut wide, mut left) = (0.0, 0, [0usize; 4]);
+        while t < 30000.0 {
+            let v = b.step(t).unwrap();
+            let (x, y, w, h, px) = b.scene(&v).unwrap();
+            assert_eq!(px.len() as i32, w * h);
+            if let Some((_, tx, ty, fade)) = &v.thing {
+                assert!(x <= v.x && y <= v.y && x <= *tx && y <= *ty);
+                wide += 1;
+                // Its middle, where he does not reach: how much of it is still there.
+                left[*fade as usize] = (0..14).flat_map(|j| (0..14).map(move |i| (i, j))).filter(|(i, j)| px.get(((ty - y + j) * w + tx - x + i) as usize).is_some_and(|p| *p != 0)).count();
+            }
+            t += v.next.map_or(500.0, |n| n.as_millis().clamp(1, 100) as f64);
+        }
+        assert!(wide > 50 && left[0] > left[1] && left[1] > left[2] && left[2] > left[3] && left[3] > 0, "{wide} {left:?}");
     }
     #[test]
     fn a_loop_without_end_is_stopped() {

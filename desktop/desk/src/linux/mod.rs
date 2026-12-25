@@ -292,7 +292,7 @@ impl Linux {
         let p = &p;
         let mut at = Rect::new(p.x - self.stage.x, p.y - self.stage.y, p.w, p.h);
         let fits = at.x >= 0 && at.y >= 0 && at.right() <= self.stage.w && at.bottom() <= self.stage.h;
-        let size = Rect::new(0, 0, STAGE.0.max(p.w * 2), STAGE.1.max(p.h * 2));
+        let size = Rect::new(0, 0, self.stage.w.max(p.w * 2), self.stage.h.max(p.h * 2));
         let first = self.frame.is_empty() || (size.w, size.h) != (self.stage.w, self.stage.h);
         if first { self.stage.w = size.w; self.stage.h = size.h; self.frame = vec![0; (size.w * size.h) as usize]; self.was = None; }
         if !fits || first {

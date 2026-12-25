@@ -4,11 +4,13 @@
  *   dot.pointer(x, y, now);              the pointer moved (or a finger tapped there)
  *   dot.pet(now);                        he was clicked
  *   dot.device({ on: true, signal: 80 }, now);
- *   var v = dot.step(now, world);        { frame, x, y, visible, pettable, light, state, next }
+ *   dot.begin('yarn');                   or 'treat'; 'leave': he runs off after a red point, dot.back() brings him in again
+ *   var v = dot.step(now, world);        { frame, x, y, visible, pettable, light, state, next, thing }
  *
  * now is in milliseconds, all places are in pixels of the surface he is drawn on. x, y is the point on the edge
  * between his feet. next says in how many milliseconds step wants to be called again; null means not before
  * something happens (the pointer moves, the world changes), so a sleeping cat needs no timer at all.
+ * thing is null or something to draw over him: { frame, x, y, fade }, fade from 0 (whole) to 4 (gone).
  *
  * world = {
  *   bounds: { x, y, w, h },
@@ -65,7 +67,7 @@ var DotEngine = (function () {
 
   // Ground under each picture of the gallop, from where its paws stand: 1 pushes off with the hind paws, 2 is in the air,
   // 3 comes down on the front paws, 0 has passed over them.
-  var GALLOP = [11, 17, 16, 16];
+  var GALLOP = [11, 17, 16, 16], FINDS = ['yarn_loose', 'antenna', 'wire', 'chip', 'bow', 'treat'];
 
   function random(seed) {
     var a = seed >>> 0;
@@ -99,6 +101,7 @@ var DotEngine = (function () {
     this.on = false; this.light = 1; this.lightTo = 1; this.lightAt = 0;
     this.petted = false; this.scene = false; this.stay = 0; this.over = null; this.t = null;
     this.kept = false; this.due = null; this.leave = 0; this.easy = 0; this.slept = 0; this.last = null; this.was = null; this.arrived = null; this.halt = false;
+    this.want = null; this.bit = null; this.thing = null; this.left = false; this.enter = false; this.glad = 0;
     this.hopped = -1e9; this.settle = 1500; this.steps = 0;
     this.setArt();
   }
@@ -126,13 +129,16 @@ var DotEngine = (function () {
     this.p = q; this.moved = now;
   };
   D.call = function (x, y, now) {                      // a finger tapped: come here, however near it is
-    this.p = { x: x, y: y, t: now }; this.moved = now; this.fast = true; this.called = true; this.stay = 0; this.kept = false; this.easy = 0;
+    this.p = { x: x, y: y, t: now }; this.moved = now; this.fast = true; this.called = true; this.stay = 0; this.kept = false; this.easy = 0; this.want = null;
+    if (this.bit && this.mode !== 'in' && this.mode !== 'off') { this.drop(now); if (this.mode === 'rest') { this.rest(now); this.called = true; } }
     if (this.due !== null) this.due = Math.max(this.due, now + 60000 * this.pace);
   };
   D.keep = function (on) { this.kept = !!on; if (on && this.goal && this.goal.kind !== 'quiet') this.halt = true; };
   D.pet = function () { this.petted = true; };
-  D.bye = function (now) {                             // off the edge and out of sight; he comes back when the pointer moves
-    if (this.visible && this.mode !== 'away') { this.fall(now); this.gone = true; }
+  D.begin = function (what) { if (what === 'leave' || what === 'yarn' || what === 'treat') this.want = what; };
+  D.back = function () {                               // in from the side, with something he found
+    if (this.mode !== 'new' && this.mode !== 'away') return;
+    this.left = false; this.gone = false; this.enter = true; this.want = null; this.goal = null;
   };
   D.device = function (m, now) {
     var on = !!m.on;
@@ -353,7 +359,7 @@ var DotEngine = (function () {
       var art = this.art.frames, me = this;
       name = name.filter(function (q) { return art[q[0].replace('>', me.face(me.dir))]; });
       if (!name.length) { this.anim = null; if (after) after.call(this, now); return; }
-      this.anim = { list: name, i: 0, until: now + name[0][1], name: 'look' }; this.after = after || null; this.show(); return;
+      this.anim = { list: name, i: 0, until: now + name[0][1], name: this.bit ? 'bit' : 'look' }; this.after = after || null; this.show(); return;
     }
     if (!this.can[name]) { this.anim = null; if (after) after.call(this, now); return; }
     this.anim = { list: MOVES[name], i: 0, until: now + MOVES[name][0][1], name: name };
@@ -382,7 +388,7 @@ var DotEngine = (function () {
     if (this.scene) return;
     this.goal = goal; this.anim = null; this.after = null;
     if (this.mode === 'rest') {
-      this.mode = 'walk'; this.gait = 0; this.until = now; this.moving = false; this.steps = 0; this.rise = this.desk && goal.run ? 0 : 2;
+      this.mode = 'walk'; this.gait = 0; this.until = now; this.moving = false; this.steps = 0; this.rise = this.bit || this.desk && goal.run ? 0 : 2;
     }
   };
   D.face = function (d) { return d > 0 ? 'r' : 'l'; };
@@ -401,7 +407,7 @@ var DotEngine = (function () {
   D.walk = function (now) {                            // called when the last step is over: decide the next one
     var s = this.s, step = this.q(this.art.stride * s), here = this.under(), g = this.goal;
     if (!here) return this.fall(now);
-    if (this.landed) { this.landed = false; this.frame = 'stand' + this.face(this.dir); this.until = now + this.span(500, 900) / this.pace; return; }
+    if (this.landed) { this.landed = false; this.frame = 'stand' + this.face(this.dir); this.until = now + (this.bit ? 70 : this.span(500, 900) / this.pace); return; }
     here = find(this.open, this.id, this.x) || here;
     if (!g) return this.rest(now);
     var to = null, me = this;
@@ -420,7 +426,7 @@ var DotEngine = (function () {
     }
     var d = aim - this.x, dir = d > 0 ? 1 : -1;
     if (Math.abs(d) < step || (d > 0 ? this.x + step > here.hi : this.x - step < here.lo)) {
-      if (!hop) return this.settleIn(now);
+      if (!hop) { if (g.through) { this.mode = 'off'; this.until = now; return this.pass(now); } return this.settleIn(now); }
       var lead = to.x > this.x ? 1 : -1, x = clamp(this.x + lead * 26 * s, hop.lo, hop.hi);
       if (Math.abs(x - this.x) < 8 * s) x = clamp(this.x - lead * 26 * s, hop.lo, hop.hi);
       this.mode = 'wait'; this.frame = hop.y < this.y - 20 * s ? 'sit_alert' : 'stand' + this.face(x > this.x ? 1 : -1);
@@ -439,12 +445,13 @@ var DotEngine = (function () {
       var x1 = this.x + dir * 42 * s;                  // running: a flat bound, then a few steps
       if (x1 >= here.lo && x1 <= here.hi) { this.gait++; this.leap(here, x1, now, true); return; }
     }
-    if (this.desk && g.run && left > 60 * s && this.art.frames.runr0) {      // a gallop: the third picture is in the air
+    if (this.desk && g.run && (left > 60 * s || g.through && !hop) && this.art.frames.runr0) {      // a gallop: the third picture is in the air
       var k = this.galop = this.moving && this.galop !== undefined ? (this.galop + 1) % 4 : 0, x2 = this.x + dir * this.q(GALLOP[k] * s);
       if (x2 >= here.lo && x2 <= here.hi) {
         this.x = x2; this.off = this.x - here.ox; this.moving = true; this.gait = 0;
         this.frame = 'run' + this.face(dir) + k; this.until = now + 45; return;
       }
+      if (g.through && !hop) { this.mode = 'off'; this.until = now; return this.pass(now); }
     }
     this.galop = undefined;
     if (this.moving) { this.x += dir * step; this.off = this.x - here.ox; }
@@ -459,6 +466,7 @@ var DotEngine = (function () {
   D.settleIn = function (now) {                        // he is there, or as near as he can get
     var g = this.goal, l = this.under();
     this.mode = 'rest'; this.phase = 'sit';
+    if (this.bit) { this.goal = null; this.anim = null; this.after = null; this.moving = false; this.frame = 'stand' + this.face(this.dir); this.until = now; return; }
     if (this.desk && g) this.easy = now + (g.hop ? this.span(4000, 7000) : this.lively ? this.span(2500, 6000) : this.span(5000, 13000));
     this.arrived = l && l.busy ? l.id : null;          // he came on purpose: standing on the edge is in nobody's way
     if (g && g.kind === 'visit') { this.last = this.id; this.due = now + this.span(70000, 160000); }
@@ -480,6 +488,10 @@ var DotEngine = (function () {
           return;
         }
         a.until = Math.max(a.until + a.list[a.i][1], now + 1);
+        if (a.list[a.i][2] && l) {                     // a step in place of a picture
+          var x3 = this.x + a.list[a.i][2] * this.dir * this.q(this.art.stride * this.s);
+          if (x3 >= l.lo && x3 <= l.hi) { this.x = x3; this.off = x3 - l.ox; }
+        }
       }
       this.show(); return;
     }
@@ -517,6 +529,7 @@ var DotEngine = (function () {
       }
     }
     var r = this.rnd(), pick;
+    if (now < this.glad && this.phase !== 'sleep' && r < .4) { this.play('pet' + this.phase, now); return; }
     if (this.phase === 'sit') {
       if (!this.washed && r < .45) { pick = 'wash'; this.washed = true; } else pick = r < .62 ? 'blink' : r < .74 ? 'ears' : r < .84 ? 'listen' : 'wag';
     } else if (this.phase === 'lie') pick = r < .45 ? 'blink' : 'swing';
@@ -588,10 +601,18 @@ var DotEngine = (function () {
 
     while (this.light !== this.lightTo && now >= this.lightAt + 260) { this.light += this.light < this.lightTo ? 1 : -1; this.lightAt += 260; }
 
-    if (w.hidden) { this.mode = 'away'; this.visible = false; this.scene = false; this.goal = null; return this.view(now, null); }
+    if (w.hidden) {
+      if (this.want === 'leave' || this.bit && this.bit.k === 'leave') this.left = true;
+      this.want = null; this.bit = null; this.thing = null;
+      this.mode = 'away'; this.visible = false; this.scene = false; this.goal = null; return this.view(now, null);
+    }
 
-    if (w.calm) {                                      // no way there, no movement: he is simply asleep somewhere sensible
-      this.light = this.lightTo; this.scene = false;
+    if (w.calm && (this.want === 'treat' || this.want === 'yarn')) { this.petted = this.want === 'treat'; this.want = null; }
+    var going = this.want === 'leave' && this.mode !== 'new' && this.mode !== 'away' || this.bit && this.bit.k === 'leave';
+    if (w.calm && !going) {                                      // no way there, no movement: he is simply asleep somewhere sensible
+      this.light = this.lightTo; this.scene = false; this.bit = null; this.thing = null; this.enter = false;
+      if (this.want) { this.want = null; this.left = true; }
+      if (this.left) return this.view(now, null);
       l = this.mode === 'new' || this.mode === 'away' ? null : this.under();
       if (l) this.stand(l, l.ox + this.off);
       l = l && find(this.raw, this.id, this.x);
@@ -613,6 +634,11 @@ var DotEngine = (function () {
     }
 
     if (this.mode === 'new' || this.mode === 'away') {
+      if (this.want === 'leave') this.left = true;
+      this.want = null;
+      if (this.left) return this.view(now, null);
+      if (this.enter && this.comeIn(now)) return this.view(now, 16);
+      this.enter = false;
       if (this.mode === 'new') { this.x = Math.round(b.x + b.w * (.35 + .3 * this.rnd())); this.gone = false; }
       if (this.gone && now - this.moved > 400) return this.view(now, null);
       this.gone = false;
@@ -628,7 +654,16 @@ var DotEngine = (function () {
       if (!this.under()) this.fall(now);
     }
 
-    if (this.scene && (this.mode === 'rest' || this.mode === 'walk')) {   // a device: charge up, then to its window
+    if (this.want && (this.mode === 'rest' || this.mode === 'walk')) this.beginNow(now);
+    this.roll(now);
+    if (this.mode === 'in' || this.mode === 'off') this.pass(now);
+    if (this.mode === 'rest' && this.bit) {
+      this.petted = false;
+      if (this.anim) this.idle(now);
+      if (this.mode === 'rest' && this.bit && !this.anim) this.next(now);
+    }
+
+    if (this.scene && !this.bit && (this.mode === 'rest' || this.mode === 'walk')) {   // a device: charge up, then to its window
       this.scene = false; this.rest(now); this.change = 1e18; this.stay = now + 6000;
       this.play('charge', now, function (t) {
         this.rest(t);
@@ -638,7 +673,7 @@ var DotEngine = (function () {
       });
     }
 
-    if (this.mode === 'rest') {
+    if (this.mode === 'rest' && !this.bit) {
       l = this.under();
       if (this.halt) this.halt = false;
       if (this.fade) { this.fade = false; if (this.phase === 'sit') this.change = Math.min(this.change, now + 1500); }
@@ -687,8 +722,9 @@ var DotEngine = (function () {
       } else if (this.goal && this.goal.kind === 'own' && this.p && (!this.seen || far(this.p, this.seen) > 120 * s)) {
         g = this.near(this.p); if (g) { g.kind = 'follow'; g.run = this.fast; this.goal = g; }
       }
+      if (this.bit) this.aim();
       this.walk(Math.max(this.until, now - 60));
-      if (this.mode === 'rest') { this.idle(now); break; }
+      if (this.mode === 'rest') { if (!this.bit) this.idle(now); break; }
     }
 
     if (this.mode === 'wait' && now >= this.until && this.jump.low) {        // he ducks before he jumps
@@ -742,9 +778,10 @@ var DotEngine = (function () {
 
     var next;
     if (this.mode === 'leap' || this.mode === 'fall') next = 16;
+    else if (this.bit && this.mode === 'rest') next = this.anim ? Math.max(1, this.anim.until - now) : 30;
     else if (this.mode === 'rest') next = Math.max(1, (this.anim ? this.anim.until : Math.min(this.act, this.change)) - now);
     else next = Math.max(1, this.until - now);
-    if (this.mode === 'rest') {
+    if (this.mode === 'rest' && !this.bit) {
       if ((w.quiet || []).length && now - this.moved <= 2500 && !(this.under() || {}).refuge) next = Math.min(next, this.moved + 2510 - now);
       if (this.stay > now && !(this.desk && this.phase === 'sleep')) next = Math.min(next, this.stay - now);
       if (this.leave > now) next = Math.min(next, this.leave - now);
@@ -756,7 +793,229 @@ var DotEngine = (function () {
     return this.view(now, next > 1e15 ? null : next);
   };
 
+  // ---- small acts: leaving, coming home, yarn, a treat ----
+
+  // The end of an edge that reaches the side of the screen: where he can leave, or come in.
+  D.door = function (dir) {
+    var b = this.w.bounds, best = null, cost = 1e18, me = this, here = this.under();
+    here = here && find(this.open, this.id, this.x) || here;
+    this.open.forEach(function (l) {
+      if (l.refuge || l.perch) return;
+      [-1, 1].forEach(function (d) {
+        if (dir && d !== dir || (d < 0 ? l.x0 > b.x + 1 : l.x1 < b.x + b.w - 1)) return;
+        var x = d < 0 ? l.lo : l.hi, c = Math.abs(x - me.x) + Math.abs(l.y - me.y);
+        if ((d < 0 ? l.lo - l.x0 : l.x1 - l.hi) > (FOOT + 1) * me.s) return;            // a text field is in between
+        if (!dir && here && here !== l && !me.route(here, l)) return;
+        if (c < cost) { cost = c; best = { l: l, x: x, dir: d }; }
+      });
+    });
+    return best;
+  };
+  D.drop = function (now) {                            // it is over; what lies there fades, what he carries falls and fades
+    var th = this.thing, at = th && this.sight(now)[0];
+    this.bit = null;
+    if (!at || th.laser) { this.thing = null; return; }
+    if (th.hold) { th.hold = false; th.x = at.x; th.y = at.y; th.vx = th.vy = 0; }
+    th.until = Math.min(th.until || 1e18, now);
+  };
+  D.vanish = function (now) { this.fall(now); this.gone = true; this.left = true; this.bit = null; this.thing = null; };
+  D.beginNow = function (now) {
+    var s = this.s, k = this.want, l = this.under(), me = this, asleep = this.phase === 'sleep' && this.mode === 'rest', out;
+    if (!l) return;
+    this.want = null;
+    if (this.bit && this.bit.k === 'leave') return;
+    if (k !== 'leave' && !this.art.frames.yarn0) return;
+    this.goal = null; this.anim = null; this.after = null; this.called = false; this.moving = false;
+    this.mode = 'rest'; this.phase = 'sit'; this.bit = { k: k, end: now + 32000, bats: 4 + Math.floor(3 * this.rnd()) };
+    var up = asleep ? [['sleep_ear', 120], ['loaf_alert', 260]] : [], room = this.x - l.lo > l.hi - this.x ? -1 : 1;
+    if (k === 'leave') {
+      out = this.door(0);
+      if (!out) return this.vanish(now);
+      this.bit.out = out; this.dir = out.dir;
+      var off = function (t) { me.go({ id: out.l.id, x: out.x, off: out.x - out.l.ox, kind: 'bit', through: true, run: !me.w.calm }, t); };
+      if (this.w.calm || !this.art.frames.laser0) { this.thing = null; off(now); return; }
+      this.thing = { frame: 'laser0', laser: true, x: this.x + out.dir * 62 * s, x0: this.x + out.dir * 62 * s, y: l.y, t: now };
+      this.play(up.concat([['sit_alert', 430], ['pounce>0', 150], ['pounce>1', 110], ['pounce>0', 90], ['pounce>2', 110], ['pounce>1', 110], ['pounce>0', 110]]), now, function (t) {
+        if (this.thing) this.thing.dart = t;
+        off(t);
+      });
+      return;
+    }
+    this.dir = room;
+    if (k === 'yarn') this.thing = { frame: 'yarn0', yarn: 0, x: this.x + room * 58 * s, y: Math.max(this.w.bounds.y + 14 * s, l.y - 120 * s), vx: room * 110 * s, vy: 0, t: now };
+    else this.thing = { frame: 'treat', x: clamp(this.x + room * 44 * s, l.lo, l.hi), y: Math.max(this.w.bounds.y + 14 * s, l.y - (l.refuge ? 120 : 70) * s), vx: 0, vy: 0, t: now };
+    this.play(up.concat([['stand>', 200]]), now);
+  };
+  D.edge = function (id, x) {                          // the piece of an edge that is nearest to x
+    var best = null, far = 1e18;
+    this.open.forEach(function (l) { var c = Math.abs(clamp(x, l.lo, l.hi) - x); if (l.id === id && c < far) { far = c; best = l; } });
+    return best;
+  };
+  D.reach = function (away, now) {                     // to where the thing lies just in front of him; true when he is there
+    var s = this.s, th = this.thing, l = this.edge(th.id, th.x);
+    if (!l) return false;
+    var side = this.x <= th.x ? 1 : -1, x = th.x - side * away * s;
+    if (x < l.lo || x > l.hi) x = th.x + side * away * s;
+    x = clamp(x, l.lo, l.hi);
+    if (this.id === th.id && Math.abs(this.x - x) <= 5 * s) { if (th.x !== this.x) this.dir = th.x > this.x ? 1 : -1; return true; }
+    var d = Math.abs(x - this.x);
+    this.go({ id: l.id, x: x, off: x - l.ox, kind: 'bit', run: d > 150 * s, trot: d > 40 * s }, now);
+    return false;
+  };
+  D.aim = function () {                                // on his way, and the yarn has rolled on
+    var g = this.goal, th = this.thing;
+    if (!g || g.kind !== 'bit' || !th || th.yarn === undefined || !th.id) return;
+    var l = this.edge(th.id, th.x);
+    if (!l) return;
+    var x = clamp(th.x - (this.x <= th.x ? 1 : -1) * 20 * this.s, l.lo, l.hi), d = Math.abs(x - this.x);
+    if (g.id !== l.id || Math.abs(x - g.x) > 8 * this.s) this.goal = { id: l.id, x: x, off: x - l.ox, kind: 'bit', run: d > 150 * this.s, trot: d > 40 * this.s };
+  };
+  D.next = function (now) {                            // what comes after the last thing he did
+    var b = this.bit, th = this.thing, s = this.s, me = this, d;
+    if (b.k === 'leave') return this.vanish(now);       // the way out has gone
+    if (!th || now > b.end) { this.drop(now); this.rest(now); return; }
+    if (!th.id) { this.dir = th.x > this.x ? 1 : -1; this.frame = 'stand' + this.face(this.dir); return; }        // it is still in the air
+    if (b.k === 'treat') {
+      if (!this.reach(11, now)) return;
+      this.play([['eat>0', 260]], now, function (t) {
+        if (this.thing) this.thing.frame = 'treat_half';
+        this.play([['eat>1', 170], ['eat>2', 170], ['eat>1', 170], ['eat>2', 170], ['eat>0', 260]], t, function (q) {
+          this.thing = null;
+          this.play([['eat>1', 170], ['eat>2', 170], ['eat>1', 170], ['eat>2', 200]], q, function (u) {
+            this.bit = null; this.rest(u); this.glad = u + 600000 * this.pace; this.play('petsit', u);
+          });
+        });
+      });
+      return;
+    }
+    if (b.k !== 'yarn') { this.drop(now); this.rest(now); return; }
+    if (b.bats <= 0) {
+      if (Math.abs(th.vx) > 1) return;
+      th.frame = 'yarn_loose'; th.yarn = undefined; th.until = now + 8000; this.bit = null; this.rest(now); this.play('petsit', now); return;
+    }
+    d = Math.abs(th.x - this.x);
+    if (!b.wiggle && this.id === th.id && d > 24 * s && d < 110 * s) {
+      b.wiggle = true; this.dir = th.x > this.x ? 1 : -1;
+      this.play([['pounce>0', 130], ['pounce>1', 110], ['pounce>0', 90], ['pounce>2', 110], ['pounce>0', 90]], now); return;
+    }
+    if (Math.abs(th.vx) > 150 * s && d < 60 * s) { this.dir = th.x > this.x ? 1 : -1; this.frame = 'stand' + this.face(this.dir); return; }   // he watches it go
+    if (!this.reach(20, now)) return;
+    this.play([['bat>0', 110]], now, function (t) {
+      var q = this.thing;
+      if (q) { q.vx = me.dir * (170 + 170 * me.rnd()) * s; q.vy = -(60 + 120 * me.rnd()) * s; q.id = null; b.bats--; }
+      this.play([['bat>1', 130], ['bat>2', 120], ['stand>', 160]], t);
+    });
+  };
+  D.comeIn = function (now) {                          // from the side of the screen, with something in his mouth
+    var s = this.s, b = this.w.bounds, me = this, mine, dir = this.rnd() < .5 ? 1 : -1, d, k, x;
+    this.enter = false;
+    if (this.p) dir = this.p.x > b.x + b.w / 2 ? 1 : -1;
+    this.x = dir > 0 ? b.x + b.w : b.x; this.y = b.y + b.h; this.id = null; this.to = null;
+    for (k = 0; k < 2 && this.to === null; k++, dir = -dir) {
+      d = this.door(dir);
+      x = d && clamp(d.x - dir * (70 + 110 * this.rnd()) * s, d.l.lo, d.l.hi);
+      if (d && !this.blocked(x, d.l.y, true)) { this.to = x; break; }
+    }
+    if (this.to === null) return false;                // that would be in somebody's work
+    mine = FINDS.filter(function (n) { return me.art.frames[n] && me.art.frames.carryr0 && n !== me.found; });
+    this.found = mine.length ? mine[Math.floor(this.rnd() * mine.length)] : null;
+    this.id = d.l.id; this.y = d.l.y; this.dir = -dir; this.x = this.q((dir > 0 ? b.x + b.w : b.x) + dir * 34 * s); this.off = this.x - d.l.ox;
+    this.thing = this.found ? { frame: this.found, hold: true, t: now } : null;
+    this.mode = 'in'; this.phase = 'sit'; this.gait = 0; this.until = now; this.visible = true; this.bit = { k: 'find', end: 1e18 }; this.goal = null; this.anim = null;
+    this.frame = (this.found ? 'carry' : 'walk') + this.face(this.dir) + 0;
+    return true;
+  };
+  D.pass = function (now) {                            // over the side of the screen, where no edge is
+    var s = this.s, b = this.w.bounds, l = null, me = this, n = 0;
+    this.raw.forEach(function (q) { if (q.id === me.id && !l) l = q; });
+    if (!l) {
+      if (this.mode === 'off') return this.vanish(now);
+      this.drop(now); this.x = this.q(clamp(this.x, b.x + WIDE * s, b.x + b.w - WIDE * s)); return this.fall(now);
+    }
+    this.y = l.y;
+    while (now >= this.until && n++ < 4) {
+      if (this.mode === 'off' && (this.x < b.x - 40 * s || this.x > b.x + b.w + 40 * s)) {
+        this.mode = 'away'; this.visible = false; this.left = true; this.bit = null; this.thing = null; this.goal = null; return;
+      }
+      if (this.mode === 'in' && (this.dir > 0 ? this.x >= this.to : this.x <= this.to)) {
+        this.x = this.q(clamp(this.x, l.lo, l.hi)); this.mode = 'rest'; this.off = this.x - l.ox;
+        if (!this.thing) { this.bit = null; this.rest(now); return; }
+        this.play([['drop>0', 320]], now, function (t) {
+          var th = this.thing, on = this.under() || l;
+          if (th) { th.hold = false; th.x = this.x + this.art.frames['drop' + this.face(this.dir) + 0].hold[0] * s; th.y = this.y; th.id = this.id; th.off = th.x - on.ox; }
+          this.play([['drop>1', 420], ['stand>', 90], ['walk>2', 90, -1], ['walk>1', 90, -1], ['walk>0', 90, -1], ['proud>0', 650], ['proud>1', 1150], ['proud>0', 450], ['proud>1', 1400], ['proud>0', 900], ['proud>1', 2600]], t, function (q) {
+            if (this.thing) this.thing.until = q;
+            this.bit = null; this.rest(q); this.easy = q + 3000;
+          });
+        });
+        return;
+      }
+      if (this.mode === 'off' && !this.w.calm && this.art.frames.runr0) {
+        this.galop = this.galop === undefined ? 0 : (this.galop + 1) % 4; this.x += this.dir * this.q(GALLOP[this.galop] * s); this.frame = 'run' + this.face(this.dir) + this.galop; this.until += 45;
+      } else {
+        this.gait = (this.gait + 1) % 8; this.x += this.dir * this.q(this.art.stride * s);
+        this.frame = (this.thing && this.thing.hold ? 'carry' : 'walk') + this.face(this.dir) + this.gait; this.until += 50;
+      }
+      this.off = this.x - l.ox;
+      if (this.until < now - 200) this.until = now;
+    }
+  };
+  // The thing: falls, bounces a little, rolls, lies on an edge and rides along with it.
+  D.roll = function (now) {
+    var th = this.thing, s = this.s, b = this.w.bounds, l = null, dt, k, y;
+    if (!th) return;
+    dt = clamp(now - th.t, 0, 60) / 1000; th.t = now;
+    if (th.until !== undefined && now >= th.until) { th.fade = Math.floor((now - th.until) / 160); if (th.fade >= 4) { this.thing = null; return; } }
+    if (th.hold) return;
+    if (th.laser) {
+      k = Math.floor(now / 90); th.frame = 'laser' + (k >> 1) % 2;
+      if (th.dart === undefined) { th.x = th.x0 + ((k * 7) % 5 - 2) * 1.5 * s; return; }
+      // It stays just out of his reach, all the way out.
+      th.x = this.x + this.dir * (62 + Math.min(70, (now - th.dart) / 5) + ((k * 7) % 5 - 2) * 3) * s;
+      th.y = this.mode === 'leap' ? this.air.y1 : this.y;
+      if (th.x < b.x - 6 * s || th.x > b.x + b.w + 6 * s) this.thing = null;
+      return;
+    }
+    if (th.id) {                                       // on an edge
+      this.raw.forEach(function (q) { if (q.id === th.id && (!l || q.ox + th.off >= q.x0 && q.ox + th.off <= q.x1)) l = q; });
+      if (l) { th.x = l.ox + th.off; th.y = l.y; }
+      if (!l || th.x < l.x0 - 2 * s || th.x > l.x1 + 2 * s) { th.id = null; th.vy = 0; th.vx = th.vx || 0; }
+      else if (th.vx) {
+        th.off += th.vx * dt; th.x = l.ox + th.off;
+        th.vx -= (th.vx > 0 ? 1 : -1) * Math.min(Math.abs(th.vx), 170 * s * dt);
+      }
+    } else {
+      y = th.y;
+      th.vy = Math.min(th.vy + 1500 * s * dt, 700 * s); th.x += th.vx * dt; th.y += th.vy * dt;
+      this.raw.forEach(function (q) { if (!q.refuge && q.y >= y - 1 && th.y >= q.y && th.x >= q.x0 && th.x <= q.x1 && (!l || q.y < l.y)) l = q; });
+      if (l) {
+        th.y = l.y;
+        if (th.yarn !== undefined && th.vy > 130 * s) th.vy *= -.42; else { th.id = l.id; th.off = th.x - l.ox; th.vy = 0; }
+      } else if (th.y > b.y + b.h + 20 * s) { this.thing = null; return; }
+    }
+    if (th.yarn !== undefined) {
+      if (th.x < b.x + 6 * s && th.vx < 0 || th.x > b.x + b.w - 6 * s && th.vx > 0) {
+        th.vx *= -.6; th.x = clamp(th.x, b.x + 6 * s, b.x + b.w - 6 * s);
+        if (th.id && l) th.off = th.x - l.ox;
+      }
+      th.yarn += th.vx * dt / (8 * s); th.frame = 'yarn' + ((Math.floor(th.yarn) % 4) + 4) % 4;
+    }
+  };
+  D.sight = function (now) {                           // where to draw the thing, and when it changes again
+    var th = this.thing, s = this.s, f = this.art.frames[this.frame], x, y;
+    if (!th || !this.visible) return [null, null];
+    x = th.x; y = th.y;
+    if (th.hold) {
+      if (!f || !f.hold) return [null, null];
+      x = this.x + f.hold[0] * s; y = Math.min(this.y, this.y + (f.hold[1] + this.art.frames[th.frame].ay) * s);
+    }
+    var wait = th.hold ? null : th.laser || !th.id || th.vx ? 16 : th.until !== undefined ? (now < th.until ? th.until - now : 40) : null;
+    return [{ frame: th.frame, x: this.q(x), y: this.q(y), fade: th.fade || 0 }, wait];
+  };
+
   D.view = function (now, next) {
+    var sight = this.sight(now);
+    if (sight[1] !== null) next = next === null ? sight[1] : Math.min(next, sight[1]);
     if (this.light !== this.lightTo) next = Math.min(next === null ? 1e9 : next, Math.max(1, this.lightAt + 260 - now));
     var here = this.mode === 'rest' && this.visible, hover = here && this.isOver(), l = here ? this.under() : null;
     if (!hover || (l && l.refuge)) this.over = null; else if (this.over === null) this.over = now;
@@ -764,7 +1023,7 @@ var DotEngine = (function () {
     if (this.over !== null && !pet) next = Math.min(next === null ? 1e9 : next, 251 - (now - this.over));
     return { frame: this.frame, x: this.x, y: this.y, visible: !!this.visible, pettable: pet, light: this.light, next: next,
       state: this.mode === 'rest' ? (this.anim ? this.anim.name : this.phase) : this.mode, phase: this.phase, mode: this.mode,
-      veiled: !!this.visible && !!this.blocked(this.x, this.y, false) };
+      thing: sight[0], veiled: !!this.visible && this.mode !== 'in' && this.mode !== 'off' && !!this.blocked(this.x, this.y, false) };
   };
 
   // ---- pictures ----

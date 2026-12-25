@@ -26,7 +26,7 @@ function check(d, v, w, last) {
     ok(w.ledges.concat([{ x0: w.bounds.x, x1: w.bounds.x + w.bounds.w, y: w.bounds.y + w.bounds.h }]).some(l => l.y === v.y && v.x + f.feet[0] * d.s >= l.x0 - 1 && v.x + f.feet[1] * d.s <= l.x1 + 1), `feet on an edge: ${v.mode} ${v.frame} ${v.x},${v.y}`);
     if (last && last.mode === v.mode && last.y === v.y && !w.moves) {
       const dx = Math.abs(v.x - last.x);
-      const g = /^run[lr](\d)/.exec(v.frame), a = g ? [9, 9, 24, 12][g[1]] : ART.stride;
+      const g = /^run[lr](\d)/.exec(v.frame), a = g ? [11, 17, 16, 16][g[1]] : ART.stride;
       ok(dx === 0 || (Math.abs(dx - d.q(a * d.s)) < 1e-6 && last.frame !== v.frame), `a step is ${a} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
     }
   }
@@ -257,6 +257,57 @@ test('desktop: anything at all for a long time', () => {
       w = P(up.map(q => top(q.id, q.x, q.y, 300, { busy: q === act })), { moves: 1, hidden: rnd() < .01, calm: rnd() < .01, quiet: act ? [{ x: act.x, y: act.y, w: 300, h: 300 }] : [] });
       const v = d.step(t, w); check(d, v, w, null); ok(v.next === null || v.next >= 0 && v.next < 1e9, 'next: ' + v.next);
       t += 1 + rnd() * 150 | 0;
+    }
+  }
+});
+// ---- small acts ----
+const seenIn = (d, w, t, ms, more) => { const s = { frames: {}, things: {}, modes: {}, gone: 0, fade: 0 }; s.r = run(d, w, t, ms, (q, now) => { if (more) more(q, now); if (!q.visible) { if (!s.gone && now > t + 32) s.gone = now - t; return; } s.frames[q.frame.replace(/\d+$/, '')] = 1; s.modes[q.mode] = 1; if (q.thing) { s.things[q.thing.frame] = 1; s.fade = Math.max(s.fade, q.thing.fade || 0); } }); return s; };
+test('leaving: the red point, the wiggle, and off the side of the screen; then not a step until he is called back', () => {
+  for (let seed = 1; seed < 20; seed++) for (const scale of [1, 2, 3]) {
+    const d = cat({ seed, scale }), w = P([top('a', 300, 420, 900)]); d.pointer(200 + seed * 60, 300, 0); let r = run(d, w, 0, 20000 + seed * 3000);
+    d.begin('leave'); const s = seenIn(d, w, r.t, 9000);
+    ok(s.gone && s.gone < 6500 && s.things.laser0 && s.things.laser1, `gone after ${s.gone}`);
+    ok((s.frames.pouncer || s.frames.pouncel) && (s.frames.runr || s.frames.runl) && s.modes.off, Object.keys(s.frames) + ' ' + Object.keys(s.modes));
+    r = run(d, w, s.r.t, 60000, (q, t) => { if (t % 800 === 0) q.pointer(t % 1600, 300, t); ok(!q.visible, 'he stays away'); }); ok(r.v.thing === null, 'nothing left behind');
+    d.back(); const b = seenIn(d, w, r.t, 26000, q => ok(!(q.mode === 'in') || !q.blocked(q.to, q.y, true), 'not into the work'));
+    ok((b.frames.carryr || b.frames.carryl) && b.frames[b.frames.carryr ? 'proudr' : 'proudl'] && b.fade === 3 && !d.thing && d.visible, 'brings something, shows it, it fades');
+    ok(Object.keys(b.things).length === 1, 'one find: ' + Object.keys(b.things));
+  }
+});
+test('leaving and coming back: with less motion, in full screen, twice, and in a maximized window', () => {
+  const w = P([]), calm = P([], { calm: true }), full = P([], { hidden: true });
+  let d = cat(), r = run(d, calm, 0, 3000); d.begin('leave'); let s = seenIn(d, calm, r.t, 60000); ok(s.gone && !s.things.laser0 && !s.frames.runr && !s.frames.runl, 'with less motion he only walks off');
+  d.back(); r = run(d, calm, s.r.t, 500); ok(d.visible && !d.thing && d.phase === 'sleep', 'and is simply there again');
+  d = cat(); r = run(d, w, 0, 3000); run(d, full, r.t, 100); d.begin('leave'); r = run(d, full, r.t + 100, 100); ok(!d.visible, 'in full screen he is away at once'); r = run(d, w, r.t, 5000); ok(!d.visible, 'and stays away afterwards');
+  d.back(); r = run(d, w, r.t, 200); d.begin('leave'); s = seenIn(d, w, r.t, 30000); ok(s.gone, 'sent away again with something in his mouth');
+  const max = P([], { quiet: [{ x: 0, y: 0, w: 1600, h: 856 }] }); d.back(); r = run(d, max, s.r.t, 20000); ok(d.visible && d.id === 'under' && !d.thing, 'a maximized window: he comes up in the panel, without a find: ' + d.id);
+  d.begin('leave'); s = seenIn(d, max, r.t, 12000); ok(s.gone, 'and out from there');
+  const finds = {}; for (let k = 1; k < 60; k++) { d = cat({ seed: k }); d.back(); s = seenIn(d, w, 0, 2000); Object.assign(finds, s.things); } ok(Object.keys(finds).length === 6, 'six different finds: ' + Object.keys(finds));
+});
+test('yarn: he chases and bats it, then it is put away. A treat: he comes, eats, and is happy', () => {
+  for (let seed = 1; seed < 20; seed++) for (const scale of [1, 2, 3]) for (const wins of [[], [top('a', 300, 420, 700)]]) {
+    const d = cat({ seed, scale }), w = P(wins); d.pointer(seed * 80, 300, 0); let r = run(d, w, 0, 9000 + seed * 9000);
+    d.begin('yarn'); let y = seenIn(d, w, r.t, 50000);
+    ok((y.frames.batr || y.frames.batl) && !d.thing && !d.bit && d.visible, `yarn: ${Object.keys(y.frames)} ${JSON.stringify(d.thing)}`);
+    d.begin('treat'); let t = seenIn(d, w, y.r.t, 34000);
+    ok((t.frames.eatr || t.frames.eatl) && t.things.treat_half && !d.thing && t.frames.sit_happy && d.glad > t.r.t, 'treat: ' + Object.keys(t.frames));
+  }
+  const d = cat(), w = P([]); let r = run(d, w, 0, 9000); d.begin('yarn'); r = run(d, w, r.t, 2000); d.pointer(1200, 700, r.t); d.call(1200, 700, r.t); r = run(d, w, r.t, 25000); ok(!d.thing && Math.abs(d.x - 1200) < 70, 'called away from it, he comes: ' + d.x);
+  d.begin('nonsense'); ok(!d.want, 'unknown acts do nothing');
+});
+test('small acts in any order, in a world that changes all the time', () => {
+  for (let seed = 1; seed < 60; seed++) {
+    let a = seed * 7919; const rnd = () => (a = (a * 48271) % 2147483647) / 2147483647;
+    const d = cat({ seed, scale: 1 + seed % 3, pace: .3 }); let t = 0, wins = [1, 2, 3].map(i => ({ id: 'w' + i, x: rnd() * 1300 | 0, y: 130 + rnd() * 600 | 0 })), w, stuck = 0;
+    for (let k = 0; k < 900; k++) {
+      if (rnd() < .04) { const q = wins[rnd() * 3 | 0]; q.x = rnd() * 1300 | 0; q.y = 130 + rnd() * 600 | 0; q.gone = rnd() < .3; }
+      if (rnd() < .2) d.pointer(rnd() * 1600, rnd() * 900, t);
+      if (rnd() < .03) d.begin(['leave', 'yarn', 'treat', 'yarn', 'treat'][rnd() * 5 | 0]);
+      if (rnd() < .03) d.back(); if (rnd() < .01) d.call(rnd() * 1600, rnd() * 900, t); if (rnd() < .01) d.keep(rnd() < .5); if (rnd() < .01) d.device({ on: rnd() < .5 }, t); if (rnd() < .01) d.pet();
+      const up = wins.filter(q => !q.gone); w = P(up.map(q => top(q.id, q.x, q.y, 300)), { moves: 1, hidden: rnd() < .005, calm: rnd() < .005 }); if (rnd() < .01) w.ledges = w.ledges.slice(2);
+      const v = d.step(t, w); check(d, v, w, null); ok(v.next === null || v.next >= 0 && v.next < 1e9, 'next: ' + v.next); if (d.bit) stuck++; else stuck = 0; ok(stuck < 700, 'an act without end');
+      if (v.thing) ok(ART.frames[v.thing.frame] && isFinite(v.thing.x + v.thing.y) && v.thing.fade < 4 && Math.abs(v.thing.x) < 4000, JSON.stringify(v.thing));
+      t += 1 + rnd() * 110 | 0;
     }
   }
 });

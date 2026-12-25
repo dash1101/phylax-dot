@@ -3,7 +3,7 @@
 
     python3 tools/import_art.py PATH/TO/THE/ART/FOLDER [--sheet look.png]
 
-The folder holds the drawing source (kit.py, cat.py, moves.py, moves2.py, play.py). This writes art/dot-art.js: every
+The folder holds the drawing source (kit.py, cat.py, moves.py, moves2.py, play.py, finds.py). This writes art/dot-art.js: every
 picture as letters (one letter, one job, see kit.py) with the row he stands on and the middle of his feet.
 A picture that is not drawn yet is left out, and the engine then leaves that move out.
 To add a move: add its pictures below, then use them in engine/dot.js.
@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.abspath(sys.argv[1]))
 import kit, cat                                                      # noqa: E402
 import moves2 as m                                                   # noqa: E402
 import play                                                          # noqa: E402
+import finds                                                         # noqa: E402
 m.LEFT[:] = [(35, 42), (42, 42), (46, 37), (43, 31), (45, 26)]       # the tail on the side where cat.sit has it, so it does not change sides
 
 
@@ -106,6 +107,13 @@ for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):
 for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):                        # play.py: with the yarn, at his meal, and the gallop
     for name, count in ('pounce', 3), ('bat', 3), ('eat', 3), ('run', 4):
         add('side', 44, x, **{'%s%s%d' % (name, n, i): dressed(lambda f=getattr(play, name), i=i, d=d: f(i, d)) for i in range(count)})
+HOLD = {}                                                            # where his teeth are, for what he carries
+for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):
+    add('side', 44, x, **{'carry%s%d' % (n, i): dressed(lambda i=i, d=d: finds.carry(i, d)) for i in range(8)},
+        **{'%s%s%d' % (name, n, i): dressed(lambda f=getattr(finds, name), i=i, d=d: f(i, d)) for name in ('drop', 'proud') for i in range(2)})
+    HOLD.update({'carry%s%d' % (n, i): finds.mouth(i, d, 0) for i in range(8)})
+    HOLD['drop%s0' % n] = finds.mouth_drop(d, 0)
+add('thing', 44, 32, laser0=lambda: finds.laser(0), laser1=lambda: finds.laser(1), **{n: getattr(finds, n) for n in finds.THINGS})
 add('thing', 44, 32, yarn_loose=lambda: play.yarn(0, loose=True), treat=lambda: play.treat(), treat_half=lambda: play.treat(half=True),
     **{'yarn%d' % i: (lambda i=i: play.yarn(i)) for i in range(4)})
 add('side', 44, 28, turn1=side(1, 'turn1'))
@@ -176,6 +184,8 @@ for n, g in pics.items():
     xs = [x for (x, y), c in g.items() if y == floor - 1 and c in 'kshd'] or [mid]
     # ax, ay: from the top left of the picture to the point he stands on. feet: from there to the ends of what touches the edge.
     frames[n] = dict(w=x1 - x0, h=y1 - y0, ax=mid - x0, ay=floor - y0, feet=[min(xs) - mid, max(xs) + 1 - mid], px=pack(rows))
+    if n in HOLD:
+        frames[n]['hold'] = [round(HOLD[n][0] - mid), round(HOLD[n][1] - floor)]
 
 info = dict(palette={k: '#%02x%02x%02x' % v for k, v in kit.palette().items()}, stride=m.V)
 os.makedirs(os.path.join(HERE, 'art'), exist_ok=True)

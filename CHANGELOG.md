@@ -1,5 +1,11 @@
 # What is new in Dot
 
+## 0.3.0
+
+- **He leaves in style.** Sent away, or told to come back later, he sees a small red point, crouches, wiggles, and chases it off the screen. With less motion he simply walks off. At the end of a session he is gone at once.
+- **He comes back with something he found:** yarn, a small antenna, a jumper wire, a chip, a fish biscuit or a bow. He shows it off, and after a while it fades.
+- **Throw yarn** and **Give a treat**, in his menu and as `phylax-dot yarn` and `phylax-dot treat`. He chases the ball and bats it about until it is put away; he eats the treat and is happy for ten minutes. He never needs either.
+
 ## 0.2.2
 
 - **Calm.** He waits until the pointer has come to rest, looks up, and walks over without hurry. Small moves do not count, he stops beside the pointer and not under it, and then he rests a good while. He trots only on long ways, and hops to another window only now and then.

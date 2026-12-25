@@ -128,13 +128,18 @@ fn menu_and_words() {
     choose("Start with the computer"); assert!(checked("Start with the computer") && std::fs::read_to_string(&auto).unwrap().contains("phylax-dot"), "not installed: this very file");
     choose("Start with the computer"); assert!(!checked("Start with the computer") && !auto.exists());
 
+    let until = |what: &str, secs: u64, f: &dyn Fn() -> bool| { let t = Instant::now(); while !f() { assert!(t.elapsed() < Duration::from_secs(secs), "not in {secs} s: {what}\n{}", log()); std::thread::sleep(Duration::from_millis(50)); } };
     std::thread::sleep(Duration::from_secs(2));
-    choose("In an hour");
-    std::thread::sleep(Duration::from_secs(2));
+    choose("Throw yarn"); assert!(log().contains("told: yarn")); until("he plays", 5, &|| log().contains(" bit at"));
+    assert!(say(&["treat"]).is_empty()); until("a treat", 3, &|| log().contains("told: treat")); std::thread::sleep(Duration::from_secs(3));
+    // He runs off after the red point, and only then he is away.
+    choose("In an hour"); assert!(!log().contains(" away at"));
+    until("he is off", 12, &|| log().trim_end().ends_with("without a timer") && log().contains(" off at"));
     assert!(log().trim_end().ends_with("without a timer") && log().contains(" away at"), "{}", log());
     assert_eq!(say(&["status"]), "Dot comes back in 60 minutes.\n");
     assert!(kept().contains("away = "), "also after the computer was off");
-    choose("Come back now"); assert_eq!(say(&["status"]), "Dot is here.\n");
+    let before = log().matches(" in at").count();
+    choose("Come back now"); until("he comes in from the side", 3, &|| log().matches(" in at").count() > before); assert_eq!(say(&["status"]), "Dot is here.\n");
     say(&["later", "tomorrow"]); std::thread::sleep(Duration::from_millis(300));
     let m: u32 = say(&["status"]).split(' ').nth(4).unwrap().parse().unwrap(); assert!((1..=1440).contains(&m));
     assert_eq!(say(&["start"]), "Dot comes back.\n"); assert_eq!(say(&["status"]), "Dot is here.\n");
@@ -157,6 +162,13 @@ fn menu_and_words() {
     // Nonsense does no harm.
     for w in ["", "size 99", "later 5", "rm -rf /", "../../x", &"x".repeat(5000)] { std::fs::write(dir.join("phylax-dot.order"), w).unwrap(); unsafe { libc::kill(pid as i32, libc::SIGHUP); } std::thread::sleep(Duration::from_millis(150)); }
     assert!(!Command::new("gdbus").args(["call", "--session", "-d", &name, "-o", "/Menu", "-m", "com.canonical.dbusmenu.GetLayout", "777", "1", "[]"]).env("DBUS_SESSION_BUS_ADDRESS", &address).output().unwrap().status.success());
-    choose("Send Dot away");
-    let mut c = kids.0.pop().unwrap(); assert!(c.wait().unwrap().success());
+    // Let out again while he runs off: he comes back.
+    std::thread::sleep(Duration::from_secs(4)); choose("Send Dot away"); std::thread::sleep(Duration::from_millis(700)); say(&["start"]);
+    std::thread::sleep(Duration::from_secs(9)); assert_eq!(say(&["status"]), "Dot is here.\n");
+    // Sent away he takes his seconds; a signal, as at the end of a session, is at once.
+    std::thread::sleep(Duration::from_secs(6));
+    let t = Instant::now(); choose("Send Dot away"); assert!(say(&["status"]).contains("here"), "still on his way out");
+    let mut c = kids.0.pop().unwrap(); assert!(c.wait().unwrap().success() && t.elapsed() > Duration::from_secs(1) && t.elapsed() < Duration::from_secs(14), "{:?}", t.elapsed());
+    let mut c = him().args(["run"]).spawn().unwrap(); std::thread::sleep(Duration::from_secs(3));
+    let t = Instant::now(); unsafe { libc::kill(c.id() as i32, libc::SIGTERM); } assert!(c.wait().unwrap().success() && t.elapsed() < Duration::from_millis(700), "{:?}", t.elapsed());
 }
