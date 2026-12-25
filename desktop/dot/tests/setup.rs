@@ -1,0 +1,38 @@
+//! Install, start, size, stop and uninstall in a made-up home: afterwards nothing may be left.
+#![cfg(target_os = "linux")]
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+fn files(d: &Path, out: &mut Vec<PathBuf>) { for e in std::fs::read_dir(d).unwrap().flatten() { if e.path().is_dir() { files(&e.path(), out) } else { out.push(e.path()) } } }
+
+#[test]
+fn comes_and_goes_without_a_trace() {
+    let dir = std::env::temp_dir().join(format!("dot-setup-{}", std::process::id()));
+    let (home, run) = (dir.join("home with space"), dir.join("run"));
+    std::fs::create_dir_all(&home).unwrap(); std::fs::create_dir_all(&run).unwrap();
+    let display = format!(":{}", 6100 + std::process::id() % 1000);
+    let Ok(mut x) = Command::new("Xvfb").args([&display, "-screen", "0", "800x600x24", "-nolisten", "tcp"]).stderr(Stdio::null()).spawn() else { eprintln!("SKIPPED: Xvfb is not installed"); return };
+    std::thread::sleep(Duration::from_secs(1));
+    let say = |p: &Path, a: &[&str]| { let o = Command::new(p).args(a).env_clear().env("HOME", &home).env("XDG_RUNTIME_DIR", &run).env("DISPLAY", &display).output().unwrap(); (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)) };
+    let me = Path::new(env!("CARGO_BIN_EXE_phylax-dot"));
+    let (ok, t) = say(me, &["install"]); assert!(ok, "{t}");
+    let p = home.join(".local/bin/phylax-dot");
+    assert!(p.exists() && !home.join(".config/autostart").exists(), "no autostart unless asked for");
+    assert!(say(&p, &["status"]).1.contains("away"));
+    let (ok, t) = say(&p, &["start"]); assert!(ok && t.contains("is here"), "{t}");
+    assert!(say(&p, &["start"]).1.contains("already"));
+    assert!(say(&p, &["name", "Mia"]).0 && say(&p, &["status"]).1 == "Mia is here.\n");
+    assert!(say(&p, &["size", "3"]).0 && !say(&p, &["size", "7"]).0);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(say(&p, &["status"]).1.contains("here"), "still here after a new size");
+    let (ok, t) = say(me, &["install"]); assert!(ok, "over a running one: {t}");
+    assert!(say(&p, &["autostart", "on"]).0 && home.join(".config/autostart/app.phylaxlabs.Dot.desktop").exists());
+    assert!(!say(&p, &["look"]).0, "one pair of eyes at a time");
+    assert!(say(&p, &["stop"]).0 && say(&p, &["look"]).1.contains("X11"));
+    assert!(say(&p, &["start"]).0);
+    let (ok, t) = say(&p, &["uninstall"]); assert!(ok, "{t}");
+    let mut left = vec![]; files(&dir, &mut left);
+    assert!(left.is_empty(), "left behind: {left:?}");
+    let _ = x.kill(); let _ = x.wait(); let _ = std::fs::remove_dir_all(&dir);
+}

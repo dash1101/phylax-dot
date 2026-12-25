@@ -127,10 +127,14 @@ impl Bus {
     }
     /// A call with strings for arguments; waits at most two seconds for the answer.
     pub fn call(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: &[&str]) -> Result<Msg> {
-        self.serial += 1;
-        let n = self.serial;
-        self.s.write_all(&message(1, n, &[(1, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest)], 0, args))?;
+        let n = self.send(dest, path, iface, member, args)?;
         self.answer(n)
+    }
+    /// The same without waiting; the answer comes with poll().
+    pub fn send(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: &[&str]) -> Result<u32> {
+        self.serial += 1;
+        self.s.write_all(&message(1, self.serial, &[(1, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest)], 0, args))?;
+        Ok(self.serial)
     }
     fn answer(&mut self, serial: u32) -> Result<Msg> {
         let until = Instant::now() + Duration::from_secs(2);
@@ -151,6 +155,15 @@ impl Bus {
         self.serial += 1;
         let n = self.serial;
         self.s.write_all(&message(2, n, &[(6, "s", &m.sender)], m.serial, &["ok"]))
+    }
+    /// An answer with one number: only the stand-in for KWin in the tests needs it.
+    #[doc(hidden)]
+    pub fn reply_number(&mut self, m: &Msg, v: i32) -> Result<()> {
+        self.serial += 1;
+        let mut b = message(2, self.serial, &[(6, "s", &m.sender), (8, "g", "i")], m.serial, &[]);
+        b[4..8].copy_from_slice(&4u32.to_le_bytes());
+        b.extend(v.to_le_bytes());
+        self.s.write_all(&b)
     }
     fn fill(&mut self, wait: Option<Duration>) -> Result<()> {
         let mut b = [0u8; 8192];

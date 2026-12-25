@@ -17,6 +17,8 @@ phylax-dot look             what this system lets him see; starts nothing
 phylax-dot run              like start, but stay in this terminal (--say: tell what he does)";
 
 fn main() {
+    #[cfg(windows)]
+    desk::console();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     if let Err(e) = go(&a) { eprintln!("phylax-dot: {e}"); std::process::exit(1); }
@@ -39,12 +41,16 @@ fn go(a: &[&str]) -> Result<(), String> {
         ["name", v @ ..] if !v.is_empty() => { s.name = setup::name(&v.join(" ")).ok_or("he needs a name")?; s.write().map_err(text)?; desk::signal(false); Ok(()) }
         ["autostart", v @ ("on" | "off")] => { setup::autostart(*v == "on").map_err(text)?; println!("Start with the computer: {v}"); Ok(()) }
         ["install"] => {
+            let was = desk::running().is_some();
+            stop();
             let p = setup::install().map_err(text)?;
+            if was { desk::start_detached(&p).map_err(text)?; }
             println!("Done. Let him out with: {} start\nTake it all away with: {} uninstall", p.display(), p.display());
             Ok(())
         }
         ["uninstall"] => { stop(); setup::uninstall().map_err(text) }
         ["look"] => {
+            if desk::running().is_some() { return Err(format!("{} is out and holds the only pair of eyes. Stop him first: phylax-dot stop", s.name)); }
             let mut d = desk::open().map_err(text)?;
             d.wait(Some(std::time::Duration::from_millis(300)), true);
             println!("{}", d.about());

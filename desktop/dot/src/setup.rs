@@ -44,6 +44,7 @@ pub fn name(v: &str) -> Option<String> {
 }
 pub fn size(v: &str) -> Option<f64> { v.trim().trim_start_matches('x').parse().ok().filter(|n| [1.0, 1.5, 2.0, 3.0].contains(n)) }
 
+#[cfg_attr(windows, allow(dead_code))]
 struct Places { program: PathBuf, autostart: Option<PathBuf>, files: Vec<(PathBuf, Vec<u8>)>, folders: Vec<PathBuf> }
 
 #[cfg(target_os = "linux")]

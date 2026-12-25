@@ -1,0 +1,115 @@
+# Dot
+
+A small white cat who lives on your desktop, and on web pages. He comes after the pointer, sits down beside it, washes, yawns and falls asleep. He walks on the top edges of windows and page elements and lies on them with his tail hanging down. He is the mascot of Phylax.
+
+Drawings and code are our own. He uses no network. There is no license yet.
+
+| Folder | What is in it |
+|---|---|
+| `engine/dot.js` | What he does and where he is. No drawing, no clock, no system in it. The web page and the desktop program run this same file. |
+| `art/` | His pictures as letters, made by `tools/import_art.py` |
+| `web/` | Dot on a web page, and the demo |
+| `desktop/` | The desktop program: `desk` knows the systems, `dot` ties everything together |
+| `tests/` | Tests of the engine and of the web page. The desktop's tests are in `desktop/` |
+| `PROTOCOL.md` | How RPC Studio tells him that a device is connected |
+
+## Try the web demo
+
+    python3 -m http.server -d . 8000        # then open http://localhost:8000/web/
+
+Sizes 1, 1.5, 2 and 3. One and a half is sharp on screens with double pixels; on others it is a little soft. `web/dot-web.js` says at its top how to put him on a page.
+
+## On the desktop
+
+Build and install, in your own folder, without administrator rights:
+
+    cd desktop && cargo build --release && ./target/release/phylax-dot install
+
+Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not find it, it is `~/.local/bin/phylax-dot`.
+
+    phylax-dot start | stop | status
+    phylax-dot size 1|1.5|2|3
+    phylax-dot name NAME
+    phylax-dot autostart on|off     off unless you ask for it
+    phylax-dot look                 what this system lets him see; starts nothing
+    phylax-dot uninstall            takes everything away again
+
+He never takes the focus. Clicks go through him, except when the pointer has rested on him for a quarter of a second: then a click is a scratch, and scrolling there does nothing until the pointer moves off him. He goes away in full screen, sleeps while the battery saver is on or animations are switched off, and sleeps without a timer of his own.
+
+**Typing.** On a web page he keeps off the field that has the focus. On the desktop no system tells a program where the text cursor is. So when the pointer comes to rest he leaves the whole window you work in, and when that window fills the screen he curls up on the panel, or goes away if there is none. While the pointer moves he may walk across it.
+
+### What each system allows
+
+| System | Pointer | Window edges | Full screen, battery saver |
+|---|---|---|---|
+| KDE Plasma 6 on Wayland | yes | yes | yes |
+| Linux on X11 | yes | yes | yes |
+| Windows 10 and 11 | yes | yes | yes |
+| macOS | yes | yes, without any permission | yes |
+| GNOME and other Wayland desktops | no | no | battery saver only |
+
+Where there is no pointer and no window to see, he walks and sleeps along the lower edge of the screen. On those desktops he also cannot notice a full screen program or the window you type in, so he may be in the way there. A GNOME extension could change that later.
+
+**How it works on Wayland.** Wayland does not tell programs where the pointer or other windows are. KWin, KDE's window manager, runs small scripts that may know both. Dot hands it one (`desktop/desk/src/linux/kwin.js`) when he starts and takes it out when he stops. It sends places only, over the session bus of this computer, and stops by itself if Dot disappears. No KDE setting is changed. He draws himself in one X11 window through XWayland, because that kind of window may place itself, lies on top and can let clicks through; the same code serves plain X11. Drawing him inside KWin would have been possible too, but a mistake there would take the whole desktop with it. XWayland must be there (it is by default).
+
+**Why Rust with a small JavaScript engine.** Rust builds for all three systems and needs no toolkit here: the Linux program is one file of about 1.5 MB. QuickJS inside it runs `engine/dot.js`, so there is one cat, not two that drift apart. There is no browser engine.
+
+Measured on a server, on X11 without a real screen: 0.1 percent of one core asleep, below 1 percent running back and forth, 7 MB of memory.
+
+### Unsigned programs
+
+The programs are not signed yet. That costs money and is a decision for later. Until then:
+- **Windows** shows "Windows protected your PC" for a downloaded copy. "More info", then "Run anyway" starts it. Some virus scanners distrust unsigned programs.
+- **macOS** refuses a downloaded copy at first. It can be allowed under System Settings, Privacy & Security, "Open Anyway". A copy built on the same Mac starts normally.
+
+Nobody should have to learn to click such warnings away, so sign the programs before giving them to customers.
+
+## What has been tested, and what has not
+
+**Built and run, on Debian 13 without a screen**
+- The engine, by itself, with fixed seeds.
+- The web demo in headless Chromium, with mouse, touch, less motion, and no timer while he sleeps.
+- The Linux program on a real X server (Xvfb): panel, windows that move and close, clicks through him, petting, focus, full screen, a device through the link, install and uninstall.
+- The KDE part against a stand-in: a real session bus, the real KWin script, but not KWin.
+- The link on Linux.
+
+**Only type checked, never built into a program or run**
+- Windows: window, tray menu, named pipe.
+- macOS: window, menu, socket.
+
+**Never run**
+- A real KDE desktop: KWin loading the script, XWayland putting him on top, several screens, scaled screens, the power profile. It is written after the source of KWin 6.3.6, the version in Debian 13.
+- GNOME and other Wayland desktops, X11 with a real window manager and compositor.
+- Other browsers, real phones.
+- The CI file `.github/workflows/ci.yml`.
+
+First steps on a real KDE desktop: `phylax-dot look` should say "KDE on Wayland" and list the screens. Then `phylax-dot run --say` lets him out in the terminal and tells what he does; Ctrl+C sends him away.
+
+## New drawings
+
+    python3 tools/import_art.py PATH/TO/THE/ART/FOLDER --sheet look.png
+
+`look.png` shows every picture on its edge. Two things are drawn here and not in the art folder: the headset round his neck while he washes, so that the paw reaches the ear, and the light that runs through him when a device connects.
+
+`tools/record.py` films the web demo.
+
+## Tests
+
+    node tests/engine.test.js
+    python3 tests/web_test.py               # needs playwright
+    cd desktop && cargo test                # needs Xvfb and dbus-daemon for the larger ones, which are skipped without
+
+## Plan: phylaxlabs.app and RPC Studio
+
+**The website.**
+- Copy `engine/dot.js` and `art/dot-art.js` unchanged, together about 110 KB before compression, and load them after everything else on the page.
+- Mark a few edges he may use: cards, not text. Keep him off forms and off the FCC notice, warnings and prices.
+- One switch in the footer, remembered. Asleep from the start for people who asked for less motion.
+- Begin on one page, look at it on a phone, then decide about the others.
+
+**RPC Studio.** He stays a program of his own.
+- Studio's side of `PROTOCOL.md`: connected, gone, and where its window is.
+- Later a "Get Dot" button that opens a page. Studio should not download or start programs by itself.
+- The tail light then shows a real device. Signal strength has a place in the protocol already.
+
+**Before other people get him:** a real KDE, Windows and macOS test, signing, a license, and somebody who checks the drawing against known characters.

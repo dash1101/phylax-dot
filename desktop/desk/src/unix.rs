@@ -53,7 +53,13 @@ pub struct Lock(#[allow(dead_code)] File);
 impl Lock {
     pub fn take() -> Option<Lock> {
         let mut f = File::options().read(true).write(true).create(true).truncate(false).open(file()?).ok()?;
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 { return None; }
+        // Somebody who only asks whether he is here holds it for a moment too, so one refusal says nothing.
+        let mut tries = 0;
+        while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            tries += 1;
+            if tries > 30 { return None; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         f.set_len(0).ok()?; f.rewind().ok()?; write!(f, "{}", std::process::id()).ok()?;
         Some(Lock(f))
     }
@@ -72,7 +78,7 @@ pub fn signal(quit: bool) -> bool {
 pub fn start_detached(exe: &std::path::Path) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let mut c = std::process::Command::new(exe);
-    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).current_dir("/");
+    c.arg("run").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).current_dir("/");
     unsafe { c.pre_exec(|| { libc::setsid(); Ok(()) }); }
     c.spawn().map(|_| ())
 }

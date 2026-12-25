@@ -1,0 +1,46 @@
+# Builds and tests Dot for Linux, Windows and macOS. Written, not yet run anywhere: there is no remote for this repository.
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  engine-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/engine.test.js
+      - run: |
+          pip install playwright
+          playwright install --with-deps chromium
+          python3 tests/web_test.py
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, file: phylax-dot }     # an older Linux, so it runs on older ones too
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, file: phylax-dot }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, file: phylax-dot.exe }
+          - { os: macos-latest, target: aarch64-apple-darwin, file: phylax-dot }
+          - { os: macos-latest, target: x86_64-apple-darwin, file: phylax-dot, no_run: true }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: desktop, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb dbus
+      - run: rustup target add ${{ matrix.target }}
+      - if: ${{ !matrix.no_run }}
+        run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --release -p phylax-dot --target ${{ matrix.target }}
+      - run: ls -l target/${{ matrix.target }}/release/${{ matrix.file }}
+      # These programs are not signed. See the README for what that means on Windows and macOS.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phylax-dot-${{ matrix.target }}
+          path: desktop/target/${{ matrix.target }}/release/${{ matrix.file }}
+          if-no-files-found: error

@@ -13,6 +13,8 @@ mod system;
 #[path = "macos.rs"]
 mod system;
 pub use system::{open, running, signal, start_detached, Lock};
+#[cfg(windows)]
+pub use system::{autostart, console};
 #[cfg(target_os = "linux")]
 pub use system::dbus;
 

@@ -287,12 +287,12 @@ var DotEngine = (function () {
   D.leap = function (to, x, now, low) {                // an arc from here to a place on another edge
     var s = this.s, g = (low ? 2600 : 2300) * s / 1e6, top = Math.min(this.y, to.y) - (low ? 5 : 13) * s;
     var up = Math.sqrt(2 * (this.y - top) / g), down = Math.sqrt(2 * (to.y - top) / g);
-    this.mode = 'leap';
+    this.mode = 'leap'; this.rise = 0;
     this.air = { x: this.x, y: this.y, t: now, up: up, all: up + down, g: g, top: top, id: to.id, off: x - to.ox, y1: to.y, low: !!low };
     if (x !== this.x) this.dir = x > this.x ? 1 : -1;
     this.frame = 'leap' + this.face(this.dir);
   };
-  D.fall = function (now) { this.mode = 'fall'; this.v = 0; this.t = now; this.goal = null; this.anim = null; this.after = null; this.frame = 'land' + this.face(this.dir); };
+  D.fall = function (now) { this.mode = 'fall'; this.rise = 0; this.v = 0; this.t = now; this.goal = null; this.anim = null; this.after = null; this.frame = 'land' + this.face(this.dir); };
 
   D.walk = function (now) {                            // called when the last step is over: decide the next one
     var s = this.s, step = this.q(this.art.stride * s), here = this.under(), g = this.goal;
