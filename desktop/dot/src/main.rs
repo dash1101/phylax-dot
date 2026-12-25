@@ -16,6 +16,7 @@ phylax-dot name NAME        what he is called
 phylax-dot autostart on|off start with the computer (off unless you ask)
 phylax-dot install          copy the program into your own folder
 phylax-dot uninstall        take everything away again
+phylax-dot settings         all of them, one on a line, for other programs
 phylax-dot look             what this system lets him see, and which windows he can use; no titles
 phylax-dot run              like start, but stay in this terminal (--say: tell what he does)
 Most of it is in the menu of the small cat beside the clock, too.";
@@ -56,6 +57,13 @@ fn go(a: &[&str]) -> Result<(), String> {
             if desk::order(&a.join(" ")) { Ok(()) } else { Err(format!("{} is away. Let him out with: phylax-dot start", s.name)) }
         }
         ["size", v] => { s.size = if *v == "auto" { None } else { Some(setup::size(v).ok_or("sizes are 1, 1.5, 2, 3 and auto")?) }; s.write().map_err(text)?; desk::signal(false); Ok(()) }
+        ["settings"] => {
+            let (here, left) = (desk::running().is_some(), s.left());
+            println!("version = {}\nstate = {}", env!("CARGO_PKG_VERSION"), if !here { "away" } else if left.is_some() { "later" } else { "here" });
+            if let (true, Some(t)) = (here, left) { println!("minutes = {}", t.div_ceil(60)); }
+            println!("name = {}\nsize = {}\nautostart = {}", s.name, s.size.map_or("auto".into(), |n| n.to_string()), if setup::autostarts() { "on" } else { "off" });
+            Ok(())
+        }
         ["name", v @ ..] if !v.is_empty() => { s.name = setup::name(&v.join(" ")).ok_or("he needs a name")?; s.write().map_err(text)?; desk::signal(false); Ok(()) }
         ["autostart", v @ ("on" | "off")] => { setup::autostart(*v == "on").map_err(text)?; println!("Start with the computer: {v}"); Ok(()) }
         ["install"] => {

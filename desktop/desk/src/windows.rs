@@ -274,7 +274,11 @@ pub fn autostarts() -> bool {
 }
 pub fn start_detached(exe: &std::path::Path) -> Result<()> {
     use std::os::windows::process::CommandExt;
-    std::process::Command::new(exe).arg("run").creation_flags(DETACHED_PROCESS).spawn().map(|_| ())
+    // Whoever reads what this command says (an installer) must not wait until Dot himself goes: he gets none of its pipes.
+    use windows_sys::Win32::System::Console::*;
+    for n in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] { unsafe { SetHandleInformation(GetStdHandle(n), HANDLE_FLAG_INHERIT, 0); } }
+    let none = std::process::Stdio::null;
+    std::process::Command::new(exe).arg("run").stdin(none()).stdout(none()).stderr(none()).creation_flags(DETACHED_PROCESS).spawn().map(|_| ())
 }
 /// The line in the registry under Run, for this person only.
 pub fn autostart(command: Option<&str>) -> Result<()> {

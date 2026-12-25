@@ -78,6 +78,10 @@ fn menu_and_words() {
     unsafe { libc::kill(pid as i32, libc::SIGHUP); }
     std::thread::sleep(Duration::from_millis(700)); assert!(say(&["status"]).contains("comes back in 1"));
     std::thread::sleep(Duration::from_secs(4)); assert_eq!(say(&["status"]), "Dot is here.\n"); assert!(!kept().contains("away"));
+    say(&["later", "60"]); std::thread::sleep(Duration::from_millis(400));
+    let v = env!("CARGO_PKG_VERSION");
+    assert_eq!(say(&["settings"]), format!("version = {v}\nstate = later\nminutes = 60\nname = Dot\nsize = auto\nautostart = off\n"));
+    say(&["come"]); std::thread::sleep(Duration::from_millis(300)); assert!(say(&["settings"]).contains("state = here\n"));
     assert!(say(&["look"]).contains("whether he can sit on them") && !dir.join("phylax-dot.look").exists(), "he says what he sees while he runs");
 
     // The list starts again: he asks for his place again.

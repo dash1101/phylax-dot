@@ -1,0 +1,47 @@
+# A tag vX.Y.Z makes a draft release: one program for each system, and SHA256SUMS. Orbit installs from those files, so
+# their names must stay. Written, not yet run anywhere: there is no remote for this repository.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, from: phylax-dot, to: phylax-dot-linux-x64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, from: phylax-dot, to: phylax-dot-linux-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, from: phylax-dot.exe, to: phylax-dot-windows-x64.exe }
+          - { os: macos-latest, target: aarch64-apple-darwin, from: phylax-dot, to: phylax-dot-macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, from: phylax-dot, to: phylax-dot-macos-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: desktop, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and the program say the same version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" dot/Cargo.toml
+      - run: rustup target add ${{ matrix.target }}
+      - run: RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --locked --release -p phylax-dot --target ${{ matrix.target }}
+      - run: mv target/${{ matrix.target }}/release/${{ matrix.from }} ${{ matrix.to }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.to }}", path: "desktop/${{ matrix.to }}", if-no-files-found: error }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: cd files && sha256sum phylax-dot-* | tee SHA256SUMS && test "$(wc -l < SHA256SUMS)" = 5
+      # What is new, from CHANGELOG.md: the part about this version. A draft: a person looks at it and publishes it.
+      - run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " { on = $2 == v; next } on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" files/* --draft --title "Dot ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env: { GH_TOKEN: "${{ github.token }}" }
