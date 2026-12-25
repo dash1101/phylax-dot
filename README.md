@@ -21,7 +21,11 @@ Sizes 1, 1.5, 2 and 3. One and a half is sharp on screens with double pixels; on
 
 ## On the desktop
 
-Build and install, in your own folder, without administrator rights:
+On Debian 13 or newer, copy the one file `dist/phylax-dot` to the computer and run it once. It installs into your own folder, without administrator rights:
+
+    chmod +x phylax-dot && ./phylax-dot install
+
+Or build it, which needs Rust:
 
     cd desktop && cargo build --release && ./target/release/phylax-dot install
 
@@ -33,6 +37,8 @@ Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not 
     phylax-dot autostart on|off     off unless you ask for it
     phylax-dot look                 what this system lets him see; starts nothing
     phylax-dot uninstall            takes everything away again
+
+Every pixel of his is a whole number of screen pixels here, so on a screen without scaling 1.5 looks the same as 2.
 
 He never takes the focus. Clicks go through him, except when the pointer has rested on him for a quarter of a second: then a click is a scratch, and scrolling there does nothing until the pointer moves off him. He goes away in full screen, sleeps while the battery saver is on or animations are switched off, and sleeps without a timer of his own.
 
@@ -54,7 +60,7 @@ Where there is no pointer and no window to see, he walks and sleeps along the lo
 
 **Why Rust with a small JavaScript engine.** Rust builds for all three systems and needs no toolkit here: the Linux program is one file of about 1.5 MB. QuickJS inside it runs `engine/dot.js`, so there is one cat, not two that drift apart. There is no browser engine.
 
-Measured on a server, on X11 without a real screen: 0.1 percent of one core asleep, below 1 percent running back and forth, 7 MB of memory.
+Measured on a server, on X11 without a real screen: 0.05 to 0.1 percent of one core asleep, about 1 percent running back and forth, 7 MB of memory. That is his own process. On KDE the small script inside KWin looks 25 times a second while something moves and twice a second when nothing does; what that costs has not been measured.
 
 ### Unsigned programs
 

@@ -66,6 +66,8 @@ pub trait Desk {
     fn ratio(&self) -> f64 { 1.0 }
     fn seen(&mut self) -> &Seen;
     fn pointer(&mut self) -> Option<(i32, i32)>;
+    /// This system never tells where the pointer is.
+    fn blind(&self) -> bool { false }
     /// None: he is not to be seen.
     fn show(&mut self, p: Option<&Picture>);
     /// Sleeps until something happens or the time is over. awake: how often to look at what the system does not report by itself.

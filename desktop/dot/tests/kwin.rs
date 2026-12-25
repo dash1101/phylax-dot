@@ -118,6 +118,14 @@ fn on_a_stand_in_for_kde() {
     until("he is on the window", 16, &|| seen().is_some_and(|r| r.3 == 600));
     order("workspace.stackingOrder[0].frameGeometry = { x: 240, y: 440, width: 500, height: 300 };");
     until("he rides along", 2, &|| seen().is_some_and(|r| r.3 == 660));
+    // He stalls for a while with the pointer moving all the time. Afterwards the two must find each other again.
+    let him = kids.0.last().unwrap().id() as i32;
+    unsafe { libc::kill(him, libc::SIGSTOP); }
+    for n in 0..40 { order(&format!("workspace.cursorPos = {{ x: {}, y: 360 }};", 450 + n % 2 * 9)); std::thread::sleep(Duration::from_millis(50)); }
+    unsafe { libc::kill(him, libc::SIGCONT); }
+    std::thread::sleep(Duration::from_millis(1200));
+    order("workspace.stackingOrder[0].frameGeometry = { x: 240, y: 480, width: 500, height: 260 };");
+    until("he still follows after a stall", 3, &|| seen().is_some_and(|r| r.3 == 720));
     order("workspace.stackingOrder[0].desktops = [{}];");
     until("another desktop: he drops", 5, &|| seen().is_some_and(|r| r.3 == 1134));
     order("workspace.stackingOrder = [win('0c', 0, 0, 1280, 800, { fullScreen: true, active: true })];");

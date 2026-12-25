@@ -159,7 +159,7 @@ fn on_x11() {
 fn asleep_he_costs_next_to_nothing() {
     let Some(mut s) = Stage::new(2) else { return };
     s.tell(); s.point(600, 700); s.run(None);
-    s.until("he sleeps", 170, |s| s.state() == "sleep" && s.says().matches(" breath").count() >= 6);
+    s.until("he sleeps", 170, |s| s.says().contains(" sleep without a timer"));
     std::thread::sleep(Duration::from_secs(2));
     let a = s.cost(); std::thread::sleep(Duration::from_secs(20)); let b = s.cost();
     println!("asleep on X11: {:.3} % of a core", (b - a) / 20.0 * 100.0);

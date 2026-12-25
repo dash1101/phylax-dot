@@ -85,10 +85,10 @@ fn run(say: bool) -> Result<(), String> {
         let mut s = setup::Settings::read();
         let ratio = d.ratio();
         let k = ((s.size * ratio).round() as i32).max(1);
-        let mut b = brain::Brain::new(k, seed, d.pointer().is_none())?;
+        let mut b = brain::Brain::new(k, seed, d.blind())?;
         let now = || t0.elapsed().as_micros() as f64 / 1000.0;
         if devices.any() { b.device(true, devices.signal, now())?; }
-        let (mut world, mut news, mut state) = (String::new(), desk::News { moved: true, ..Default::default() }, String::new());
+        let (mut world, mut news, mut state, mut timed) = (String::new(), desk::News { moved: true, ..Default::default() }, String::new(), true);
         loop {
             let given = devices.window.map(|r| { let q = |v: i32| (v as f64 * ratio) as i32; desk::Rect::new(q(r.x), q(r.y), q(r.w), q(r.h)) });
             if news.changed || news.linked || world.is_empty() {
@@ -100,6 +100,8 @@ fn run(say: bool) -> Result<(), String> {
             if news.clicked { b.pet(t)?; }
             let v = b.step(t)?;
             if say && v.state != state { state = v.state.clone(); println!("{:8.1} {} at {}, {}", t / 1000.0, state, v.x, v.y); }
+            if say && timed && v.next.is_none() { println!("{:8.1} {state} without a timer", t / 1000.0); }
+            timed = v.next.is_some();
             if v.visible {
                 let p = b.picture(&v.frame, v.light)?;
                 d.show(Some(&desk::Picture { x: v.x, y: v.y, w: p.w, h: p.h, px: &p.px, pet: v.pet }));

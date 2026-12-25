@@ -1,7 +1,7 @@
 // Runs inside KWin, and only while Dot runs: Dot loads it when he starts and takes it out when he stops. No setting is changed.
 // It tells Dot where the pointer, the screens and the windows are: places only, no titles and no program names.
 // It asks for nothing, changes nothing, and when Dot does not answer any more it stops by itself.
-var sent = 0, heard = 0, places = "", point = "", still = 0;
+var sent = 0, heard = 0, lost = 0, places = "", point = "", still = 0;
 var timer = new QTimer();
 
 function r(g) { return Math.round(g.x) + " " + Math.round(g.y) + " " + Math.round(g.width) + " " + Math.round(g.height); }
@@ -27,7 +27,12 @@ function look() {
 }
 
 function tick() {
-    if (sent - heard > 8) { timer.stop(); return; }
+    if (sent - heard > 8) {
+        // Dot is busy or gone. Wait quietly; after half a minute without a word he is gone.
+        timer.interval = 500;
+        if (++lost > 60) timer.stop();
+        return;
+    }
     var c = workspace.cursorPos, p = "p " + Math.round(c.x) + " " + Math.round(c.y) + "\n";
     var l = look();
     if (l === places && p === point) {
@@ -40,7 +45,7 @@ function tick() {
     places = l; point = p;
     if (still >= 40) timer.interval = 40;
     still = 0; sent++;
-    callDBus("app.phylaxlabs.Dot", "/Dot", "app.phylaxlabs.Dot.Places", "Look", text, function () { heard = sent; });
+    callDBus("app.phylaxlabs.Dot", "/Dot", "app.phylaxlabs.Dot.Places", "Look", text, function () { heard = sent; if (lost) { lost = 0; still = 0; timer.interval = 40; } });
 }
 
 timer.interval = 40;

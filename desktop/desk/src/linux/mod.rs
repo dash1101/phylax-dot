@@ -329,6 +329,7 @@ impl Desk for Linux {
         }
     }
     fn ratio(&self) -> f64 { self.ratio }
+    fn blind(&self) -> bool { self.how == How::Blind }
     fn seen(&mut self) -> &Seen {
         if self.saver.elapsed() > Duration::from_secs(60) { self.ask_calm(); }
         &self.seen
