@@ -20,21 +20,21 @@ function run(d, w, t, ms, each, lazy) {
 function check(d, v, w, last) {
   if (!v.visible) return;
   ok(ART.frames[v.frame], 'picture ' + v.frame);
-  ok(v.x === Math.round(v.x) && v.y === Math.round(v.y), 'whole pixels');
+  ok(Math.abs(v.x / d.grid - Math.round(v.x / d.grid)) < 1e-6 && Math.abs(v.y / d.grid - Math.round(v.y / d.grid)) < 1e-6, 'whole pixels of the screen');
   if (v.mode === 'rest' || v.mode === 'walk' || v.mode === 'wait') {
-    const f = ART.frames[v.frame];
-    ok(w.ledges.concat([{ x0: w.bounds.x, x1: w.bounds.x + w.bounds.w, y: w.bounds.y + w.bounds.h }]).some(l => l.y === v.y && v.x - f.foot * d.s >= l.x0 - 1 && v.x + f.foot * d.s <= l.x1 + 1), `feet on an edge: ${v.mode} ${v.frame} ${v.x},${v.y}`);
+  const f = ART.frames[v.frame]; if (!f) return;
+    ok(w.ledges.concat([{ x0: w.bounds.x, x1: w.bounds.x + w.bounds.w, y: w.bounds.y + w.bounds.h }]).some(l => l.y === v.y && v.x + f.feet[0] * d.s >= l.x0 - 1 && v.x + f.feet[1] * d.s <= l.x1 + 1), `feet on an edge: ${v.mode} ${v.frame} ${v.x},${v.y}`);
     if (last && last.mode === v.mode && last.y === v.y && !w.moves) {
       const dx = Math.abs(v.x - last.x);
-      ok(dx === 0 || (dx === ART.stride * d.s && last.frame !== v.frame), `a step is ${ART.stride} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
+      ok(dx === 0 || (Math.abs(dx - d.q(ART.stride * d.s)) < 1e-6 && last.frame !== v.frame), `a step is ${ART.stride} art pixels and a new picture: ${dx} ${last.frame} ${v.frame}`);
     }
   }
 }
 const make = (o) => new E.Dot(Object.assign({ art: ART, scale: 2, seed: 3 }, o));
 
 test('comes after the pointer and stops beside it', () => {
-  for (const seed of [1, 2, 3, 4, 5]) for (const scale of [1, 2, 3]) {
-    const d = make({ seed, scale, own: false }), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }] });
+  for (const seed of [1, 2, 3, 4, 5]) for (const [scale, grid] of [[1, 1], [2, 1], [3, 1], [1.5, .5], [1.5, 1]]) {
+    const d = make({ seed, scale, grid, own: false }), w = W({ ledges: [{ id: 'floor', x0: 0, x1: 1600, y: 900 }] });
     let r = run(d, w, 0, 1500);
     d.pointer(1500, 880, r.t); d.pointer(200, 880, r.t + 40);
     r = run(d, w, r.t + 41, 14000);
@@ -60,7 +60,7 @@ test('sits, yawns, settles, sleeps, and then needs no timer', () => {
 });
 test('washes', () => {
   let c = 0;
-  for (let seed = 1; seed < 21; seed++) { const d = make({ seed, own: false }); let w = 0; run(d, W(), 0, 30000, q => { if (q.frame === 'wipe1') w = 1; }); c += w; }
+  for (let seed = 1; seed < 21; seed++) { const d = make({ seed, own: false }); let w = 0; run(d, W(), 0, 30000, q => { if (q.frame === 'w_over2') w = 1; }); c += w; }
   ok(c >= 10, 'most of the time: ' + c + ' of 20');
 });
 test('sleeps through small moves, wakes for far or fast ones', () => {

@@ -90,6 +90,6 @@ for a, v in zip(log, log[1:]):
         bad += 1; print('off the edge', v)
     if a['mode'] == v['mode'] and v['mode'] in ('rest', 'walk', 'wait') and a['y'] == v['y']:
         d = abs(v['x'] - a['x'])
-        if d not in (0, 10) or (d and a['frame'] == v['frame']):
+        if d not in (0, 6) or (d and a['frame'] == v['frame']):
             bad += 1; print('slides', a['x'], v['x'], a['frame'], v['frame'], v['t'])
 print('%.1f s, %d pictures, %d faults, marks %s' % (n / FPS, n, bad, {k: round(q / FPS, 1) for k, q in marks.items()}))

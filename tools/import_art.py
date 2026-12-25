@@ -3,7 +3,7 @@
 
     python3 tools/import_art.py PATH/TO/THE/ART/FOLDER [--sheet look.png]
 
-The folder holds the drawing source (kit.py, cat.py, moves.py). This writes art/dot-art.js: every
+The folder holds the drawing source (kit.py, cat.py, moves.py, moves2.py). This writes art/dot-art.js: every
 picture as letters (one letter, one job, see kit.py) with the row he stands on and the middle of his feet.
 A picture that is not drawn yet is left out, and the engine then leaves that move out.
 To add a move: add its pictures below, then use them in engine/dot.js.
@@ -14,10 +14,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.abspath(sys.argv[1]))
 import kit, cat                                                      # noqa: E402
-try:
-    import moves
-except ImportError:
-    moves = None
+import moves2 as m                                                   # noqa: E402
+m.LEFT[:] = [(35, 42), (42, 42), (46, 37), (43, 31), (45, 26)]       # the tail on the side where cat.sit has it, so it does not change sides
 
 
 # ---- our own small additions to the art ----
@@ -29,29 +27,35 @@ def neck(s, x, y):
         s.dots('A', *[(cx + 3, j) for j in range(y + 13, y + 17)], (cx + 1, y + 17), (cx + 2, y + 17))
 
 
-def dressed(f, washing):
-    """moves.py dresses him for the season. Here he always has his headset: on his ears, or round his neck to wash."""
-    def crown(s, x, y, on=True, **kw):
+def behind(s, x, y, ears=('up', 'out'), pom=0):
+    """The back of his head, with the headset on."""
+    band = kit.ell(x + 10, y + 7, 13.5, 11) - kit.ell(x + 10, y + 7, 11.5, 9)
+    s.dots('a', *[p for p in band if p[1] < y + 3])
+    nape(s, x, y, ears, pom)
+    for cx in (x - 4, x + 20):
+        s.part(kit.box(cx, y + 1, 4, 8) - {(cx, y + 1), (cx + 3, y + 1), (cx, y + 8), (cx + 3, y + 8)}, 'a', 'd')
+        s.dots('A', *[(cx + 3, j) for j in range(y + 2, y + 8)], (cx + 1, y + 8), (cx + 2, y + 8))
+
+
+nape, m.nape, m.cap = m.nape, behind, lambda *a: {}                  # and no hat
+
+
+def dressed(f, washing=False):
+    """moves2.py dresses him for the season. Here he always has his headset: on his ears, or round his neck to wash."""
+    def face(s, x, y, pom=0, twitch=0, **kw):
         if washing:
-            neck(s, 12, 14)
+            neck(s, 18, 15)
+        kw.setdefault('ears', ('up', 'out'))
+        kw['eyes'] = kw.get('eyes') or 'open'
         cat.head(s, x, y, gear='light' if washing else 'mid', **kw)
 
     def draw():
-        old, moves.crown = moves.crown, crown
+        old, m.face = m.face, face
         try:
             return f()
         finally:
-            moves.crown = old
+            m.face = old
     return draw
-
-
-def with_neck(**kw):
-    s = kit.Pic(46, 46)
-    moves.body(s)
-    neck(s, 12, 14)
-    cat.head(s, 12, 14, gear='light', **kw)
-    cat.collar(s, 26, 16, 28)
-    return s.cut(43).outline()
 
 
 def charge(i):
@@ -72,28 +76,42 @@ def charge(i):
     return s
 
 
-W = lambda n, *a, **k: dressed(lambda: getattr(moves, n)(*a, **k), False)
-P = lambda n, *a, **k: dressed(lambda: getattr(moves, n)(*a, **k), True)
 C = lambda n, *a, **k: (lambda: getattr(cat, n)(*a, **k))
 FRAMES = {}
 
 
-def add(group, floor, **pics):
-    """One group shares one middle, so he never shifts inside a move. floor: the row the edge is on."""
+def add(group, floor, mid=None, **pics):
+    """One group shares one middle, so he never shifts inside a move. floor: the row the edge is on. mid: the middle, when the art has one."""
     for n, f in pics.items():
-        FRAMES[n] = f, floor, group
+        FRAMES[n] = f, floor, group, mid
 
 
-for d, side in ((1, 'r'), (-1, 'l')):
-    add('walk' + side, 42, **{'walk%s%d' % (side, i): W('walk', i, d) for i in range(4)})
-    add('walk' + side, 42, **{'stand' + side: W('walk', 0, d, still=True)})
+def side(d, name):
+    return dressed(lambda: m.stand(**{**m.GOING[name][1], 'd': d}))
+
+
+def air(d, down):
+    """A leap: stretched out on the way up, the front paws first on the way down."""
+    if down:
+        return m.stand(d, (17, 26), (33, 29), (41, 15), ((20, 6), (39, 0), (24, 5), (42, 0)), [(13, 25), (8, 21), (7, 14), (9, 8)])
+    return m.stand(d, (15, 29), (33, 27), (41, 14), ((5, 3), (44, 7), (9, 1), (40, 5)), [(11, 28), (5, 26), (1.5, 21), (2.5, 14)])
+
+
+# In moves2.py all pictures share one place: sitting he is in the middle of column 28, facing left everything is turned over (64 wide).
+for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):
+    add('side', 44, x, **{'walk%s%d' % (n, i): dressed(lambda i=i, d=d: m.walk8(i, d)) for i in range(8)})
+    add('side', 44, x, **{'stand' + n: dressed(lambda d=d: m.walk8(1, d, rest=True, slow=1)), 'leap' + n: dressed(lambda d=d: air(d, 0)), 'land' + n: dressed(lambda d=d: air(d, 1))})
+    add('side', 44, x, **{'rise%s1' % n: side(d, 'rise2'), 'rise%s2' % n: side(d, 'rise3'), 'down%s1' % n: side(d, 'sitA'), 'down%s2' % n: side(d, 'sitB')})
+add('side', 44, 28, turn1=side(1, 'turn1'))
+add('side', 44, 29, **{'away%d' % i: dressed(lambda i=i: m.going('away%d' % i)) for i in range(1, 6)})
+add('side', 44, 36, turn2=side(-1, 'back1'))
+add('side', 44, 28, neck=dressed(lambda: m.seat(), True), neck_shut=dressed(lambda: m.seat(eyes='shut'), True),
+    **{'w_' + n: dressed(lambda n=n: m.wash(n), True) for n in m.WASH})
 up = ('up', 'up')
 add('sit', 43, sit=C('sit'), sit_blink=C('sit', eyes='shut'), sit_wag1=C('sit', wag=-1), sit_wag2=C('sit', wag=-2), sit_wag3=C('sit', wag=1),
     sit_ear1=C('sit', ears=('up', 'half')), sit_ear2=C('sit', ears=('half', 'up')), sit_listen=C('sit', ears=('out', 'up'), lit=True),
     sit_alert=C('sit', ears=up, eyes='wide', lit=True), sit_happy=C('sit', ears=up, eyes='happy'), sit_happy2=C('sit', ears=up, eyes='happy', wag=-2),
     sit_sleepy=C('sit', eyes='half', mouth='flat'), yawn=C('sit', ears=('half', 'out'), eyes='shut', mouth='open'),
-    neck=lambda: with_neck(), neck_shut=lambda: with_neck(eyes='shut'),
-    lick0=P('lick', 0), lick1=P('lick', 1), wipe0=P('wipe', 0), wipe1=P('wipe', 1), wipe2=P('wipe', 2),
     **{'charge%d' % i: (lambda i=i: charge(i)) for i in range(6)})
 add('loaf', 44, loaf=C('loaf', bends=2), loaf_blink=C('loaf', bends=2, eyes='shut'), loaf_tail=C('loaf', bends=3),
     loaf_happy=C('loaf', bends=3, eyes='happy'), loaf_sleepy=C('loaf', bends=1, eyes='half'), loaf_shut=C('loaf', bends=1, eyes='shut'),
@@ -103,7 +121,7 @@ add('lie', 27, lie=C('lie'), lie_wag1=C('lie', wag=-1), lie_wag2=C('lie', wag=-2
 add('sleep', 30, sleep0=C('sleep', 0, 0), sleep1=C('sleep', 1, 0), sleep2=C('sleep', 1, 1), sleep3=C('sleep', 0, 1), sleep_ear=C('sleep', 0, 0, twitch=1))
 
 pics, missing = {}, []
-for n, (f, floor, group) in FRAMES.items():
+for n, (f, floor, group, _) in FRAMES.items():
     try:
         pics[n] = f().g
     except (AttributeError, KeyError, TypeError) as e:
@@ -112,9 +130,11 @@ for n, (f, floor, group) in FRAMES.items():
 # He touches the edge with the coat in the last row above it. The middle of that is the point he stands on.
 span = {}
 for n, g in pics.items():
-    _, floor, group = FRAMES[n]
+    _, floor, group, mid = FRAMES[n]
     xs = [x for (x, y), c in g.items() if y == floor - 1 and c in 'kshd']
-    assert xs, n + ' does not touch its floor'
+    assert xs or n[:4] == 'leap', n + ' does not touch its floor'
+    if not xs:
+        continue
     a, b = span.get(group, (999, -999))
     span[group] = min(a, min(xs)), max(b, max(xs) + 1)
 
@@ -136,17 +156,20 @@ def pack(rows):
 
 frames = {}
 for n, g in pics.items():
-    _, floor, group = FRAMES[n]
+    _, floor, group, mid = FRAMES[n]
     # The outline under his feet goes: the edge itself is that line. Only the tail of the lying cat hangs below it.
     g = {(x, y): c for (x, y), c in g.items() if y < floor or (group == 'lie' and x >= 46)}
     x0, y0 = min(x for x, _ in g), min(y for _, y in g)
     x1, y1 = max(x for x, _ in g) + 1, max(y for _, y in g) + 1
     a, b = span[group]
     rows = [''.join(g.get((x, y), '.') for x in range(x0, x1)) for y in range(y0, y1)]
-    # ax, ay: from the top left of the picture to the point he stands on. foot: half the width of what touches the edge.
-    frames[n] = dict(w=x1 - x0, h=y1 - y0, ax=(a + b) // 2 - x0, ay=floor - y0, foot=(b - a + 1) // 2, px=pack(rows))
+    if mid is None:
+        mid = (a + b) // 2
+    xs = [x for (x, y), c in g.items() if y == floor - 1 and c in 'kshd'] or [mid]
+    # ax, ay: from the top left of the picture to the point he stands on. feet: from there to the ends of what touches the edge.
+    frames[n] = dict(w=x1 - x0, h=y1 - y0, ax=mid - x0, ay=floor - y0, feet=[min(xs) - mid, max(xs) + 1 - mid], px=pack(rows))
 
-info = dict(palette={k: '#%02x%02x%02x' % v for k, v in kit.palette().items()}, stride=5)
+info = dict(palette={k: '#%02x%02x%02x' % v for k, v in kit.palette().items()}, stride=m.V)
 os.makedirs(os.path.join(HERE, 'art'), exist_ok=True)
 with open(os.path.join(HERE, 'art', 'dot-art.js'), 'w') as f:
     f.write('// Made by tools/import_art.py from the drawing source. Do not edit by hand.\nvar DOT_ART = {\n')
@@ -160,7 +183,7 @@ if missing:
 
 if '--sheet' in sys.argv:                                            # all of them on an edge, to look at
     from PIL import Image, ImageDraw
-    pal, cw, ch, k, cols = kit.palette(), 66, 62, 3, 8
+    pal, cw, ch, k, cols = kit.palette(), 74, 62, 2, 11
     im = Image.new('RGB', (cols * cw * k, -(-len(frames) // cols) * ch * k), (31, 17, 18))
     d = ImageDraw.Draw(im)
     for i, (n, fr) in enumerate(frames.items()):
