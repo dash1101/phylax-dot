@@ -3,7 +3,7 @@
 
     python3 tools/import_art.py PATH/TO/THE/ART/FOLDER [--sheet look.png]
 
-The folder holds the drawing source (kit.py, cat.py, moves.py, moves2.py). This writes art/dot-art.js: every
+The folder holds the drawing source (kit.py, cat.py, moves.py, moves2.py, play.py). This writes art/dot-art.js: every
 picture as letters (one letter, one job, see kit.py) with the row he stands on and the middle of his feet.
 A picture that is not drawn yet is left out, and the engine then leaves that move out.
 To add a move: add its pictures below, then use them in engine/dot.js.
@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.abspath(sys.argv[1]))
 import kit, cat                                                      # noqa: E402
 import moves2 as m                                                   # noqa: E402
+import play                                                          # noqa: E402
 m.LEFT[:] = [(35, 42), (42, 42), (46, 37), (43, 31), (45, 26)]       # the tail on the side where cat.sit has it, so it does not change sides
 
 
@@ -102,6 +103,11 @@ for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):
     add('side', 44, x, **{'walk%s%d' % (n, i): dressed(lambda i=i, d=d: m.walk8(i, d)) for i in range(8)})
     add('side', 44, x, **{'stand' + n: dressed(lambda d=d: m.walk8(1, d, rest=True, slow=1)), 'leap' + n: dressed(lambda d=d: air(d, 0)), 'land' + n: dressed(lambda d=d: air(d, 1))})
     add('side', 44, x, **{'rise%s1' % n: side(d, 'rise2'), 'rise%s2' % n: side(d, 'rise3'), 'down%s1' % n: side(d, 'sitA'), 'down%s2' % n: side(d, 'sitB')})
+for d, n, x in ((1, 'r', 28), (-1, 'l', 36)):                        # play.py: with the yarn, at his meal, and the gallop
+    for name, count in ('pounce', 3), ('bat', 3), ('eat', 3), ('run', 4):
+        add('side', 44, x, **{'%s%s%d' % (name, n, i): dressed(lambda f=getattr(play, name), i=i, d=d: f(i, d)) for i in range(count)})
+add('thing', 44, 32, yarn_loose=lambda: play.yarn(0, loose=True), treat=lambda: play.treat(), treat_half=lambda: play.treat(half=True),
+    **{'yarn%d' % i: (lambda i=i: play.yarn(i)) for i in range(4)})
 add('side', 44, 28, turn1=side(1, 'turn1'))
 add('side', 44, 29, **{'away%d' % i: dressed(lambda i=i: m.going('away%d' % i)) for i in range(1, 6)})
 add('side', 44, 36, turn2=side(-1, 'back1'))
@@ -132,8 +138,9 @@ span = {}
 for n, g in pics.items():
     _, floor, group, mid = FRAMES[n]
     xs = [x for (x, y), c in g.items() if y == floor - 1 and c in 'kshd']
-    assert xs or n[:4] == 'leap', n + ' does not touch its floor'
+    assert xs or n[:4] in ('leap', 'runr', 'runl') or group == 'thing', n + ' does not touch its floor'
     if not xs:
+        span.setdefault(group, (mid, mid))
         continue
     a, b = span.get(group, (999, -999))
     span[group] = min(a, min(xs)), max(b, max(xs) + 1)
@@ -183,6 +190,17 @@ icon = icon.crop(icon.getbbox())
 im = Image.new('RGBA', (128, 128))
 im.paste(icon, ((128 - icon.width) // 2, (128 - icon.height) // 2))
 im.save(os.path.join(HERE, 'art', 'icon.png'))
+head = {(x, y): c for (x, y), c in cat.sit().g.items() if y < 25 and x < 36}       # beside the clock: only his head
+x0, y0, x1 = min(x for x, _ in head), min(y for _, y in head), max(x for x, _ in head) + 1
+one = Image.new('RGBA', (32, 32))
+for (x, y), c in head.items():
+    one.putpixel((x - x0 + (32 - x1 + x0) // 2, y - y0 + 4), tuple(kit.palette()[c]) + (255,))
+with open(os.path.join(HERE, 'art', 'tray.bin'), 'wb') as f:         # 22, 32, 44 and 64 wide, alpha first
+    for n in (22, 32, 44, 64):
+        q = one.resize((n, n), Image.NEAREST) if n % 32 == 0 else one.resize((n * 8, n * 8), Image.NEAREST).resize((n, n), Image.BOX)
+        f.write(b''.join(bytes((a, r, g, b)) for r, g, b, a in q.getdata()))
+        if n == 64 and '--sheet' in sys.argv:
+            one.resize((256, 256), Image.NEAREST).save(sys.argv[sys.argv.index('--sheet') + 1] + '.tray.png')
 print('%d pictures' % len(frames))
 if missing:
     print('not drawn yet: ' + ', '.join(missing))

@@ -118,10 +118,10 @@ fn on_x11() {
     s.until("he likes it", 2, |s| s.says().contains(" pet"));
     assert_eq!(s.x.get_input_focus().unwrap().reply().unwrap().focus, back, "the focus stays");
 
-    // A window: he hops up. It moves: he rides along. It goes: he drops.
+    // A window: he visits it by himself after a while. It moves: he rides along. It goes: he drops.
     let w = s.window(300, 420, 500, 250, "a\0A\0");
     s.point(480, 330);
-    s.until("he is on the window", 14, |s| s.seen().is_some_and(|r| r.3 == 420) && ["sit", "wag", "blink", "ears"].contains(&s.state().as_str()));
+    s.until("he is on the window", 60, |s| s.seen().is_some_and(|r| r.3 == 420) && ["sit", "wag", "blink", "ears", "loaf", "lie"].contains(&s.state().as_str()));
     s.picture("2-window.ppm");
     let x = s.seen().unwrap().0;
     s.x.configure_window(w, &ConfigureWindowAux::new().x(350).y(460)).unwrap(); s.x.sync().unwrap();

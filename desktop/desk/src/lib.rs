@@ -12,9 +12,9 @@ mod system;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod system;
-pub use system::{open, running, signal, start_detached, Lock};
+pub use system::{open, order, running, seconds_of_day, signal, start_detached, Lock};
 #[cfg(windows)]
-pub use system::{autostart, console};
+pub use system::{autostart, autostarts, console};
 #[cfg(target_os = "linux")]
 pub use system::dbus;
 
@@ -55,9 +55,22 @@ pub struct World { pub bounds: Rect, pub ledges: Vec<Ledge>, pub quiet: Vec<Rect
 /// A picture to show: 0xAARRGGBB, fully clear or fully solid.
 pub struct Picture<'a> { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub px: &'a [u32], pub pet: bool }
 
-/// What happened while waiting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct News { pub moved: bool, pub changed: bool, pub clicked: bool, pub linked: bool, pub quit: bool, pub reload: bool, pub size: Option<i32> }
+/// One line of the menu beside the clock. word: what is ordered when it is chosen, the same as on the command line; without
+/// text it is a line between groups; on: a check mark, or room for one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Item { pub word: String, pub text: String, pub on: Option<bool>, pub sub: Vec<Item> }
+
+/// His head for the place beside the clock: width and pixels, alpha first.
+#[cfg(target_os = "linux")]
+pub(crate) fn tray_icons() -> impl Iterator<Item = (usize, &'static [u8])> {
+    static ALL: &[u8] = include_bytes!("../../../art/tray.bin");
+    let mut at = 0;
+    [22usize, 32, 44, 64].into_iter().map(move |n| { let p = &ALL[at..at + n * n * 4]; at += n * n * 4; (n, p) })
+}
+
+/// What happened while waiting. orders: words from the menu or the command line, as they came.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct News { pub moved: bool, pub changed: bool, pub clicked: bool, pub linked: bool, pub quit: bool, pub reload: bool, pub orders: Vec<String> }
 impl News {
     pub fn any(&self) -> bool { *self != News::default() }
 }
@@ -67,6 +80,10 @@ pub trait Desk {
     fn about(&self) -> String;
     /// Pixels of the surface for one pixel of his at size 1.
     fn ratio(&self) -> f64 { 1.0 }
+    /// How much larger this screen shows things than a plain one: 1.0 without scaling.
+    fn zoom(&self) -> f64 { 1.0 }
+    /// The menu beside the clock. May be called as often as one likes.
+    fn menu(&mut self, _title: &str, _items: &[Item]) {}
     fn seen(&mut self) -> &Seen;
     fn pointer(&mut self) -> Option<(i32, i32)>;
     /// This system never tells where the pointer is.

@@ -17,8 +17,9 @@ fn settings_file() -> PathBuf {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Settings { pub name: String, pub size: f64 }
-impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: 2.0 } } }
+/// size: None is as large as the display wants. away: he comes back at this second (of the clock that starts in 1970).
+pub struct Settings { pub name: String, pub size: Option<f64>, pub away: Option<u64> }
+impl Default for Settings { fn default() -> Self { Settings { name: "Dot".into(), size: None, away: None } } }
 impl Settings {
     pub fn read() -> Settings { Settings::from(&fs::read_to_string(settings_file()).unwrap_or_default()) }
     pub fn from(text: &str) -> Settings {
@@ -26,7 +27,8 @@ impl Settings {
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())) {
             match k {
                 "name" => if let Some(n) = name(v) { s.name = n; },
-                "size" => if let Some(n) = size(v) { s.size = n; },
+                "size" => s.size = size(v),
+                "away" => s.away = v.parse().ok(),
                 _ => {}
             }
         }
@@ -35,9 +37,18 @@ impl Settings {
     pub fn write(&self) -> Result<()> {
         let f = settings_file();
         fs::create_dir_all(f.parent().unwrap())?;
-        fs::write(f, format!("name = {}\nsize = {}\n", self.name, self.size))
+        let mut t = format!("name = {}\n", self.name);
+        if let Some(n) = self.size { t += &format!("size = {n}\n"); }
+        if let Some(n) = self.away { t += &format!("away = {n}\n"); }
+        fs::write(f, t)
     }
+    /// How many seconds he still stays away. More than two days was a clock that went wrong.
+    pub fn left(&self) -> Option<u64> { self.away?.checked_sub(clock()).filter(|n| *n > 0 && *n < 172_800) }
+    pub fn leave(&mut self, seconds: u64) { self.away = Some(clock() + seconds); }
 }
+fn clock() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs()) }
+/// From now to six in the morning, for "tomorrow".
+pub fn to_morning(of_day: u64) -> u64 { let six = 6 * 3600; if of_day < six { six - of_day } else { 86_400 + six - of_day.min(86_400) } }
 pub fn name(v: &str) -> Option<String> {
     let n: String = v.trim().chars().filter(|c| !c.is_control()).take(24).collect();
     (!n.is_empty()).then_some(n)
@@ -52,8 +63,8 @@ fn places() -> Places {
     let data = var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"));
     let program = home().join(".local/bin/phylax-dot");
     let p = program.display();
-    let entry = format!("[Desktop Entry]\nType=Application\nName=Dot\nComment=A small cat for your desktop\nExec=\"{p}\" start\nIcon=app.phylaxlabs.Dot\nCategories=Utility;Amusement;\nActions=stop;small;middle;large;\n\n\
-        [Desktop Action stop]\nName=Send Dot away\nExec=\"{p}\" stop\n\n[Desktop Action small]\nName=Small\nExec=\"{p}\" size 1\n\n[Desktop Action middle]\nName=Middle\nExec=\"{p}\" size 2\n\n[Desktop Action large]\nName=Large\nExec=\"{p}\" size 3\n");
+    let entry = format!("[Desktop Entry]\nType=Application\nName=Dot\nComment=A small cat for your desktop\nExec=\"{p}\" start\nIcon=app.phylaxlabs.Dot\nCategories=Utility;Amusement;\nActions=stay;come;later;stop;\n\n\
+        [Desktop Action stay]\nName=Stay here\nExec=\"{p}\" stay\n\n[Desktop Action come]\nName=Come along\nExec=\"{p}\" come\n\n[Desktop Action later]\nName=Come back in an hour\nExec=\"{p}\" later 60\n\n[Desktop Action stop]\nName=Send Dot away\nExec=\"{p}\" stop\n");
     Places {
         autostart: Some(var("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config")).join("autostart/app.phylaxlabs.Dot.desktop")),
         files: vec![(data.join("applications/app.phylaxlabs.Dot.desktop"), entry.into_bytes()), (data.join("icons/hicolor/128x128/apps/app.phylaxlabs.Dot.png"), include_bytes!("../../../art/icon.png").to_vec())],
@@ -63,14 +74,14 @@ fn places() -> Places {
 #[cfg(target_os = "macos")]
 fn places() -> Places {
     let app = home().join("Applications/Dot.app");
-    let plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+    let plist = concat!(r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>app.phylaxlabs.dot</string><key>CFBundleName</key><string>Dot</string>
 <key>CFBundleExecutable</key><string>phylax-dot</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/>
+<key>CFBundleShortVersionString</key><string>"#, env!("CARGO_PKG_VERSION"), r#"</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/>
 </dict></plist>
-"#;
+"#);
     Places {
         program: app.join("Contents/MacOS/phylax-dot"), autostart: Some(home().join("Library/LaunchAgents/app.phylaxlabs.dot.plist")),
         files: vec![(app.join("Contents/Info.plist"), plist.as_bytes().to_vec())], folders: vec![app],
@@ -114,9 +125,9 @@ pub fn uninstall() -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     if let Some(d) = s.parent() { let _ = fs::remove_dir(d); }                              // only when it is empty
     #[cfg(target_os = "macos")]
-    if let Some(d) = s.parent() { for n in ["phylax-dot.sock", "phylax-dot.lock"] { let _ = fs::remove_file(d.join(n)); } let _ = fs::remove_dir(d); }
+    if let Some(d) = s.parent() { for n in ["phylax-dot.sock", "phylax-dot.lock", "phylax-dot.order", "phylax-dot.look"] { let _ = fs::remove_file(d.join(n)); } let _ = fs::remove_dir(d); }
     #[cfg(target_os = "linux")]
-    if let Some(l) = desk::link::place() { let _ = fs::remove_file(l.with_extension("lock")); let _ = fs::remove_file(l); }
+    if let Some(l) = desk::link::place() { for e in ["lock", "order", "look"] { let _ = fs::remove_file(l.with_extension(e)); } let _ = fs::remove_file(l); }
     #[cfg(unix)]
     if fs::remove_file(&p.program).is_ok() { println!("  {}", p.program.display()); }
     #[cfg(windows)]
@@ -126,9 +137,17 @@ pub fn uninstall() -> Result<()> {
     let _ = &p.folders;
     Ok(())
 }
+/// Does he start with the computer?
+pub fn autostarts() -> bool {
+    #[cfg(windows)]
+    return desk::autostarts();
+    #[cfg(not(windows))]
+    places().autostart.is_some_and(|f| f.exists())
+}
 /// Starts with the computer only after somebody asked for it.
 pub fn autostart(on: bool) -> Result<()> {
-    let p = places();
+    let mut p = places();
+    if on && !p.program.exists() { p.program = std::env::current_exe()?; }           // not installed: this very file
     #[cfg(windows)]
     return desk::autostart(on.then(|| format!("\"{}\" run", p.program.display())).as_deref());
     #[cfg(not(windows))]
@@ -150,7 +169,7 @@ mod tests {
     #[test]
     fn settings() {
         assert_eq!(Settings::from(""), Settings::default());
-        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: 3.0 });
+        assert_eq!(Settings::from("size = 3\nname = Mia\nwhat = 1\n"), Settings { name: "Mia".into(), size: Some(3.0), away: None });
         assert_eq!(Settings::from("size = 99\nname =\n"), Settings::default());
         assert_eq!((size("x1.5"), size("2"), size("nan"), size("-1")), (Some(1.5), Some(2.0), None, None));
     }

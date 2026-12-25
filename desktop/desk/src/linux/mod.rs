@@ -18,9 +18,10 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 pub mod dbus;
+mod tray;
 #[path = "../unix.rs"]
 mod unix;
-pub use unix::{running, signal, start_detached, Lock};
+pub use unix::{order, running, seconds_of_day, signal, start_detached, Lock};
 
 const NAME: &str = "app.phylaxlabs.Dot";
 const SCRIPT: &str = "phylax-dot";
@@ -45,7 +46,7 @@ pub struct Linux {
     x: RustConnection, root: Window, win: Window, gc: Gcontext, atoms: Atoms,
     solid: bool,                                  // nothing on this X11 can show clear pixels: cut the window to his shape
     stage: Rect, was: Option<Rect>, up: bool, pet: bool, frame: Vec<u32>,
-    how: How, bus: Option<Bus>, script: Option<std::path::PathBuf>, power: Option<Bus>,
+    how: How, bus: Option<Bus>, script: Option<std::path::PathBuf>, power: Option<Bus>, tray: Option<tray::Tray>, dpi: f64,
     seen: Seen, point: Option<(i32, i32)>, ratio: f64, virt: (i32, i32),
     looked: Instant, saver: Instant, raised: Instant, unix: unix::Unix, dirty: bool,
 }
@@ -75,10 +76,13 @@ pub fn open() -> Result<Box<dyn Desk>> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
     let composited = wayland || x.get_selection_owner(atoms._NET_WM_CM_S0).map_err(other)?.reply().map_err(other)?.owner != x11rb::NONE;
     let old = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap_or_else(Instant::now);
+    // The size of letters, where a scaled X11 desktop says how much larger things should be.
+    let res = x.get_property(false, screen.root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 16384).map_err(other)?.reply().map(|r| r.value).unwrap_or_default();
+    let dpi = String::from_utf8_lossy(&res).lines().find_map(|l| l.strip_prefix("Xft.dpi:")?.trim().parse::<f64>().ok()).map_or(1.0, |v| (v / 96.0).clamp(1.0, 4.0));
     let mut l = Linux {
         root: screen.root, win, gc, atoms, solid: !composited || depth != 32, x,
         stage: Rect::new(0, 0, STAGE.0, STAGE.1), was: None, up: false, pet: false, frame: Vec::new(),
-        how: if wayland { How::Blind } else { How::X11 }, bus: None, script: None, power: Bus::system().ok(),
+        how: if wayland { How::Blind } else { How::X11 }, bus: None, script: None, power: Bus::system().ok(), tray: tray::Tray::open(), dpi,
         seen: Seen::default(), point: None, ratio: 1.0, virt: (screen.width_in_pixels as i32, screen.height_in_pixels as i32),
         looked: old, saver: old, raised: old, unix: unix::Unix::new()?, dirty: true,
     };
@@ -329,6 +333,8 @@ impl Desk for Linux {
         }
     }
     fn ratio(&self) -> f64 { self.ratio }
+    fn zoom(&self) -> f64 { if self.how == How::Kde { self.ratio.max(1.0) } else { self.dpi } }
+    fn menu(&mut self, title: &str, items: &[Item]) { if let Some(t) = &mut self.tray { t.set(title, items); } }
     fn blind(&self) -> bool { self.how == How::Blind }
     fn seen(&mut self) -> &Seen {
         if self.saver.elapsed() > Duration::from_secs(60) { self.ask_calm(); }
@@ -348,6 +354,7 @@ impl Desk for Linux {
             let mut n = self.events();
             let h = self.hear(); n.moved |= h.moved; n.changed |= h.changed;
             self.unix.news(&mut n);
+            if let Some(t) = &mut self.tray { match t.hear() { Ok(o) => n.orders.extend(o), Err(_) => self.tray = None } }
             if self.how != How::Kde {
                 if let Some(q) = self.x.query_pointer(self.root).ok().and_then(|c| c.reply().ok()) {
                     let p = Some((q.root_x as i32, q.root_y as i32));
@@ -364,8 +371,8 @@ impl Desk for Linux {
             let look = match (self.how, awake) { (How::Kde, _) => 60_000, (How::X11, true) => 40, (How::X11, false) => 250, _ => 1000 };
             let ms = end.map_or(look, |e| (e - now).as_micros().div_ceil(1000).min(look as u128) as i32);
             let _ = self.x.flush();
-            if self.bus.as_ref().is_some_and(|b| b.waiting()) { continue; }
-            self.unix.sleep(&[Some(self.x.stream().as_raw_fd()), self.bus.as_ref().map(|b| b.as_raw_fd())], ms);
+            if self.bus.as_ref().is_some_and(|b| b.waiting()) || self.tray.as_ref().is_some_and(|t| t.waiting()) { continue; }
+            self.unix.sleep(&[Some(self.x.stream().as_raw_fd()), self.bus.as_ref().map(|b| b.as_raw_fd()), self.tray.as_ref().map(|t| t.as_raw_fd())], ms);
         }
     }
     fn waker(&self) -> Arc<dyn Fn() + Send + Sync> { self.unix.waker() }

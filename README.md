@@ -32,11 +32,17 @@ Or build it, which needs Rust:
 Then `phylax-dot start`, or Dot in the menu of programs. If your shell does not find it, it is `~/.local/bin/phylax-dot`.
 
     phylax-dot start | stop | status
-    phylax-dot size 1|1.5|2|3
+    phylax-dot stay | come          stay where you are; come along again
+    phylax-dot later 30|60|tomorrow come back in so many minutes, or tomorrow at six
+    phylax-dot size 1|1.5|2|3|auto  auto, the default, is 1 times the scale of the display
     phylax-dot name NAME
     phylax-dot autostart on|off     off unless you ask for it
-    phylax-dot look                 what this system lets him see; starts nothing
+    phylax-dot look                 what he sees, and for each window whether he can sit on it and why not; no titles
     phylax-dot uninstall            takes everything away again
+
+The same is in the menu of his head beside the clock. On KDE that is a StatusNotifierItem; GNOME shows it only with an extension.
+
+**Windows.** Now and then he visits the top edge of a window by himself, walks along it, sits or lies down there, and comes back later. He stands on the edge, so he covers nothing inside that window, and his tail stays away from the corners with the buttons and out of the window you work in. He leaves when another window covers his place, or some seconds after you start to work in the window he sits on. He needs 41 of his pixels of free screen above a window, so maximized windows have no room for him; then he rests in the panel. He cannot see typing itself: the active window counts as the one that is worked in.
 
 Every pixel of his is a whole number of screen pixels here, so on a screen without scaling 1.5 looks the same as 2.
 
@@ -77,6 +83,8 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - The web demo in headless Chromium, with mouse, touch, less motion, and no timer while he sleeps.
 - The Linux program on a real X server (Xvfb): panel, windows that move and close, clicks through him, petting, focus, full screen, a device through the link, install and uninstall.
 - The KDE part against a stand-in: a real session bus, the real KWin script, but not KWin.
+- Half hours of somebody at work on six ordinary desktops, in fast time: he visits windows and never rests in the way.
+- The menu beside the clock, asked by gdbus over a real session bus, but not shown by a real desktop.
 - The link on Linux.
 
 **Only type checked, never built into a program or run**
@@ -84,7 +92,7 @@ Nobody should have to learn to click such warnings away, so sign the programs be
 - macOS: window, menu, socket.
 
 **Never run**
-- A real KDE desktop: KWin loading the script, XWayland putting him on top, several screens, scaled screens, the power profile. It is written after the source of KWin 6.3.6, the version in Debian 13.
+- KDE Plasma 6.3.6 on Wayland has run him on one real computer with one unscaled screen. Not seen there yet: several screens, scaled screens, the power profile, the menu beside the clock.
 - GNOME and other Wayland desktops, X11 with a real window manager and compositor.
 - Other browsers, real phones.
 - The CI file `.github/workflows/ci.yml`.

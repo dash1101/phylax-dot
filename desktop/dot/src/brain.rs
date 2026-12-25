@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 const GLUE: &str = r#"
 var dot;
 function begin(scale, seed, alone) { dot = new DotEngine.Dot({ art: DOT_ART, scale: scale, seed: seed, alone: alone, desk: true }); }
+function keep(on) { dot.keep(on); }
+function bye(now) { dot.bye(now); }
+function come(x, y, now) { dot.call(x, y, now); }
 var world = null;
 function see(json) { world = JSON.parse(json); }
 function point(x, y, now) { dot.pointer(x, y, now); }
@@ -60,6 +63,9 @@ impl Brain {
     }
     pub fn see(&self, world: &str) -> R<()> { self.call("see", (world,)) }
     pub fn point(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("point", (x, y, now)) }
+    pub fn keep(&self, on: bool) -> R<()> { self.call("keep", (on,)) }
+    pub fn bye(&self, now: f64) -> R<()> { self.call("bye", (now,)) }
+    pub fn come(&self, x: i32, y: i32, now: f64) -> R<()> { self.call("come", (x, y, now)) }
     pub fn pet(&self, now: f64) -> R<()> { self.call("pet", (now,)) }
     pub fn device(&self, on: bool, signal: Option<u8>, now: f64) -> R<()> { self.call("device", (on, signal.unwrap_or(100) as i32, now)) }
     pub fn step(&self, now: f64) -> R<View> {

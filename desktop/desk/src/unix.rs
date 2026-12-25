@@ -24,6 +24,7 @@ impl Unix {
         for f in p { unsafe { libc::fcntl(f, libc::F_SETFL, libc::O_NONBLOCK); libc::fcntl(f, libc::F_SETFD, libc::FD_CLOEXEC); } }
         let u = unsafe { Unix { r: OwnedFd::from_raw_fd(p[0]), w: Arc::new(OwnedFd::from_raw_fd(p[1])) } };
         PIPE.store(p[1], Ordering::SeqCst);
+        orders();                                                  // meant for one who is gone
         for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, caught as extern "C" fn(libc::c_int) as libc::sighandler_t); } }
         Ok(u)
     }
@@ -32,7 +33,7 @@ impl Unix {
         let k = unsafe { libc::read(self.r.as_raw_fd(), b.as_mut_ptr().cast(), b.len()) };
         if k > 0 && b[..k as usize].contains(&b'l') { n.linked = true; }
         n.quit |= QUIT.load(Ordering::SeqCst);
-        n.reload |= RELOAD.swap(false, Ordering::SeqCst);
+        if RELOAD.swap(false, Ordering::SeqCst) { let o = orders(); if o.is_empty() { n.reload = true; } else { n.orders.extend(o); } }
     }
     pub fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
         let w = self.w.clone();
@@ -70,6 +71,27 @@ pub fn running() -> Option<u32> {
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 { return None; }
     let mut s = String::new(); f.read_to_string(&mut s).ok()?;
     s.trim().parse().ok().filter(|n| *n > 1)
+}
+fn box_file() -> Option<PathBuf> { Some(crate::link::place()?.with_extension("order")) }
+/// A word for the one who runs, from the command line: a line in a file of this person's, and a knock.
+pub fn order(word: &str) -> bool {
+    let Some(f) = box_file().filter(|_| running().is_some()) else { return false };
+    use std::os::unix::fs::OpenOptionsExt;
+    let ok = File::options().append(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&f).and_then(|mut f| f.write_all(format!("{word}\n").as_bytes())).is_ok();
+    ok && signal(false)
+}
+fn orders() -> Vec<String> {
+    let Some(f) = box_file() else { return vec![] };
+    let mine = f.with_extension("order.read");
+    if std::fs::rename(&f, &mine).is_err() { return vec![]; }
+    let mut s = String::new();
+    let _ = File::open(&mine).and_then(|q| q.take(1000).read_to_string(&mut s));
+    let _ = std::fs::remove_file(&mine);
+    s.lines().take(20).map(str::to_string).collect()
+}
+/// Seconds since midnight on the clock on the wall.
+pub fn seconds_of_day() -> u64 {
+    unsafe { let t = libc::time(std::ptr::null_mut()); let mut q: libc::tm = std::mem::zeroed(); libc::localtime_r(&t, &mut q); (q.tm_hour * 3600 + q.tm_min * 60 + q.tm_sec).max(0) as u64 }
 }
 /// quit, or read the settings again.
 pub fn signal(quit: bool) -> bool {

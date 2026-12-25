@@ -38,7 +38,7 @@ fn comes_and_goes_without_a_trace() {
     assert!(say(&p, &["status"]).1.contains("here"), "still here after a new size");
     let (ok, t) = say(me, &["install"]); assert!(ok, "over a running one: {t}");
     assert!(say(&p, &["autostart", "on"]).0 && home.join(".config/autostart/app.phylaxlabs.Dot.desktop").exists());
-    assert!(!say(&p, &["look"]).0, "one pair of eyes at a time");
+    assert!(say(&p, &["look"]).1.contains("X11"), "the running one answers");
     assert!(say(&p, &["stop"]).0 && say(&p, &["look"]).1.contains("X11"));
     assert!(say(&p, &["start"]).0);
     let (ok, t) = say(&p, &["uninstall"]); assert!(ok, "{t}");

@@ -11,16 +11,16 @@ use objc2_core_foundation::*;
 use objc2_core_graphics::*;
 use objc2_foundation::*;
 use std::io::Result;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 #[path = "unix.rs"]
 mod unix;
-pub use unix::{running, signal, start_detached, Lock};
+pub use unix::{order, running, seconds_of_day, signal, start_detached, Lock};
 
-static GO: AtomicBool = AtomicBool::new(false);
-static SIZE: AtomicI32 = AtomicI32::new(0);
+/// The words behind the lines of the menu, and those that were chosen.
+static WORDS: Mutex<Vec<String>> = Mutex::new(vec![]);
+static ORDERS: Mutex<Vec<String>> = Mutex::new(vec![]);
 
 define_class!(
     // SAFETY: NSObject asks nothing of its subclasses, and this one keeps nothing.
@@ -28,14 +28,15 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     struct Menu;
     impl Menu {
-        #[unsafe(method(away:))]
-        fn away(&self, _s: Option<&AnyObject>) { GO.store(true, Ordering::SeqCst); }
-        #[unsafe(method(size:))]
-        fn size(&self, s: Option<&NSMenuItem>) { if let Some(s) = s { SIZE.store(s.tag() as i32, Ordering::SeqCst); } }
+        #[unsafe(method(chosen:))]
+        fn chosen(&self, s: Option<&NSMenuItem>) {
+            let (Some(s), Ok(w), Ok(mut o)) = (s, WORDS.lock(), ORDERS.lock()) else { return };
+            if let Some(w) = w.get(s.tag() as usize) { if o.len() < 20 { o.push(w.clone()); } }
+        }
     }
 );
 
-pub struct Mac { app: Retained<NSApplication>, win: Retained<NSWindow>, view: Retained<NSImageView>, _item: Retained<NSStatusItem>, _menu: Retained<Menu>,
+pub struct Mac { app: Retained<NSApplication>, win: Retained<NSWindow>, view: Retained<NSImageView>, item: Retained<NSStatusItem>, menu: Retained<Menu>, shown: Vec<Item>,
     main: MainThreadMarker, high: f64, seen: Seen, point: Option<(i32, i32)>, looked: Instant, unix: unix::Unix, up: bool, last: Vec<u32> }
 
 pub fn open() -> Result<Box<dyn Desk>> {
@@ -56,22 +57,11 @@ pub fn open() -> Result<Box<dyn Desk>> {
     win.setContentView(Some(&view));
 
     let menu: Retained<Menu> = unsafe { msg_send![Menu::alloc(main), init] };
-    let list = NSMenu::new(main);
-    let add = |t: &str, tag: isize| {
-        let a = if tag > 0 { sel!(size:) } else { sel!(away:) };
-        let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(main), &NSString::from_str(t), Some(a), &NSString::from_str("")) };
-        let target: &AnyObject = &menu;
-        unsafe { i.setTarget(Some(target)); }
-        i.setTag(tag);
-        list.addItem(&i);
-    };
-    add("Small", 1); add("Middle", 2); add("Large", 3); add("Send Dot away", 0);
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
     if let Some(b) = item.button(main) { b.setTitle(&NSString::from_str("Dot")); }
-    item.setMenu(Some(&list));
 
     let old = Instant::now();
-    let mut m = Mac { app, win, view, _item: item, _menu: menu, main, high: 0.0, seen: Seen::default(), point: None, looked: old, unix: unix::Unix::new()?, up: false, last: vec![] };
+    let mut m = Mac { app, win, view, item, menu, shown: vec![], main, high: 0.0, seen: Seen::default(), point: None, looked: old, unix: unix::Unix::new()?, up: false, last: vec![] };
     m.look();
     m.point();
     Ok(Box::new(m))
@@ -126,6 +116,22 @@ impl Mac {
         self.seen = s;
         new
     }
+    fn list(&self, items: &[Item], words: &mut Vec<String>) -> Retained<NSMenu> {
+        let list = NSMenu::new(self.main);
+        for i in items {
+            if i.text.is_empty() { list.addItem(&NSMenuItem::separatorItem(self.main)); continue; }
+            let q = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(self.main), &NSString::from_str(&i.text), if i.sub.is_empty() { Some(sel!(chosen:)) } else { None }, &NSString::from_str("")) };
+            if i.sub.is_empty() {
+                let target: &AnyObject = &self.menu;
+                unsafe { q.setTarget(Some(target)); }
+                q.setTag(words.len() as isize);
+                q.setState(if i.on == Some(true) { NSControlStateValueOn } else { NSControlStateValueOff });
+                words.push(i.word.clone());
+            } else { q.setSubmenu(Some(&self.list(&i.sub, words))); }
+            list.addItem(&q);
+        }
+        list
+    }
     fn image(&self, p: &Picture) -> Option<Retained<NSImage>> {
         // Twice as many pixels as points: exact on a Retina screen, and evenly halved on others.
         let (w, h) = (p.w as usize, p.h as usize);
@@ -142,6 +148,14 @@ impl Mac {
 
 impl Desk for Mac {
     fn about(&self) -> String { "macOS: pointer, windows, Dock and full screen, without any permission".into() }
+    fn menu(&mut self, _title: &str, items: &[Item]) {
+        if self.shown == items { return; }
+        self.shown = items.to_vec();
+        let mut words = vec![];
+        let list = self.list(items, &mut words);
+        if let Ok(mut w) = WORDS.lock() { *w = words; }
+        self.item.setMenu(Some(&list));
+    }
     fn seen(&mut self) -> &Seen { &self.seen }
     fn pointer(&mut self) -> Option<(i32, i32)> { self.point }
     fn show(&mut self, p: Option<&Picture>) {
@@ -168,8 +182,7 @@ impl Desk for Mac {
                 }
             });
             self.unix.news(&mut n);
-            n.quit |= GO.load(Ordering::SeqCst);
-            n.size = Some(SIZE.swap(0, Ordering::SeqCst)).filter(|v| *v > 0);
+            if let Ok(mut o) = ORDERS.lock() { n.orders.append(&mut o); }
             n.moved = self.point();
             if self.looked.elapsed() > Duration::from_millis(if awake { 200 } else { 1000 }) { n.changed = autoreleasepool(|_| self.look()); }
             if n.any() || end.is_some_and(|e| Instant::now() >= e) { return n; }

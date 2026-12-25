@@ -124,6 +124,9 @@ var DotEngine = (function () {
   };
   D.keep = function (on) { this.kept = !!on; if (on && this.goal && this.goal.kind !== 'quiet') this.halt = true; };
   D.pet = function () { this.petted = true; };
+  D.bye = function (now) {                             // off the edge and out of sight; he comes back when the pointer moves
+    if (this.visible && this.mode !== 'away') { this.fall(now); this.gone = true; }
+  };
   D.device = function (m, now) {
     var on = !!m.on;
     if (on && !this.on) this.scene = true;
