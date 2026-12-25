@@ -6,13 +6,23 @@ use std::time::Duration;
 
 fn files(d: &Path, out: &mut Vec<PathBuf>) { for e in std::fs::read_dir(d).unwrap().flatten() { if e.path().is_dir() { files(&e.path(), out) } else { out.push(e.path()) } } }
 
+/// Ends what the test started, also when it fails half way.
+struct End(std::process::Child, PathBuf, PathBuf);
+impl Drop for End {
+    fn drop(&mut self) {
+        let _ = Command::new(env!("CARGO_BIN_EXE_phylax-dot")).arg("stop").env("XDG_RUNTIME_DIR", &self.2).env("HOME", &self.1).stdout(Stdio::null()).status();
+        let _ = self.0.kill(); let _ = self.0.wait(); let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
 #[test]
 fn comes_and_goes_without_a_trace() {
     let dir = std::env::temp_dir().join(format!("dot-setup-{}", std::process::id()));
     let (home, run) = (dir.join("home with space"), dir.join("run"));
     std::fs::create_dir_all(&home).unwrap(); std::fs::create_dir_all(&run).unwrap();
     let display = format!(":{}", 6100 + std::process::id() % 1000);
-    let Ok(mut x) = Command::new("Xvfb").args([&display, "-screen", "0", "800x600x24", "-nolisten", "tcp"]).stderr(Stdio::null()).spawn() else { eprintln!("SKIPPED: Xvfb is not installed"); return };
+    let Ok(x) = Command::new("Xvfb").args([&display, "-screen", "0", "800x600x24", "-nolisten", "tcp"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { eprintln!("SKIPPED: Xvfb is not installed"); return };
+    let _end = End(x, dir.clone(), run.clone());
     std::thread::sleep(Duration::from_secs(1));
     let say = |p: &Path, a: &[&str]| { let o = Command::new(p).args(a).env_clear().env("HOME", &home).env("XDG_RUNTIME_DIR", &run).env("DISPLAY", &display).output().unwrap(); (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)) };
     let me = Path::new(env!("CARGO_BIN_EXE_phylax-dot"));
@@ -34,5 +44,4 @@ fn comes_and_goes_without_a_trace() {
     let (ok, t) = say(&p, &["uninstall"]); assert!(ok, "{t}");
     let mut left = vec![]; files(&dir, &mut left);
     assert!(left.is_empty(), "left behind: {left:?}");
-    let _ = x.kill(); let _ = x.wait(); let _ = std::fs::remove_dir_all(&dir);
 }
